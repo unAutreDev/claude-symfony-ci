@@ -1,0 +1,7 @@
+{
+  "name": "symfony-ci",
+  "version": "0.1.0",
+  "description": "Met en place et maintient la CI qualité/tests d'un projet Symfony (PHPStan, PHP-CS-Fixer/PHPCS, PHPUnit/Pest, Infection, Deptrac...) avec GitHub Actions et un contrôle avant commit.",
+  "author": { "name": "unAutreDev" },
+  "keywords": ["symfony", "php", "ci", "github-actions", "phpstan", "phpunit", "pest", "quality"]
+}

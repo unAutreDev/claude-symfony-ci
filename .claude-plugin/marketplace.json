@@ -1,0 +1,11 @@
+{
+  "name": "unautredev-tools",
+  "owner": { "name": "unAutreDev" },
+  "plugins": [
+    {
+      "name": "symfony-ci",
+      "source": "./",
+      "description": "CI qualité et tests pour projets Symfony (GitHub Actions + contrôle avant commit)."
+    }
+  ]
+}

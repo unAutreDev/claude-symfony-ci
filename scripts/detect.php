@@ -1,0 +1,286 @@
+<?php
+
+/**
+ * symfony-ci : détection de l'environnement d'un projet Symfony.
+ *
+ * Usage : php detect.php [dossier-projet] [--write]
+ *
+ * Affiche un JSON décrivant : versions PHP (contrainte, minimum, locale),
+ * version Symfony, composants utiles à la CI (Doctrine, Twig, BrowserKit...),
+ * outils du catalogue déjà présents, workflows GitHub existants.
+ * Avec --write, crée ou met à jour .symfony-ci.json à la racine du projet
+ * (en conservant les choix déjà enregistrés par l'utilisateur).
+ */
+
+declare(strict_types=1);
+
+const CONFIG_FILE = '.symfony-ci.json';
+const SUPPORTED_PHP = ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5'];
+
+$args = array_slice($argv, 1);
+$write = in_array('--write', $args, true);
+$args = array_values(array_filter($args, static fn (string $a): bool => !str_starts_with($a, '--')));
+$projectDir = rtrim($args[0] ?? getcwd(), '/');
+
+function fail(string $message): never
+{
+    fwrite(STDERR, $message . PHP_EOL);
+    echo json_encode(['ok' => false, 'error' => $message], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    exit(1);
+}
+
+function readJson(string $path): ?array
+{
+    if (!is_file($path)) {
+        return null;
+    }
+    $data = json_decode((string) file_get_contents($path), true);
+
+    return is_array($data) ? $data : null;
+}
+
+/** Plus petite version X.Y autorisée par une contrainte Composer (approximation suffisante pour la CI). */
+function minVersion(?string $constraint): ?string
+{
+    if ($constraint === null || $constraint === '') {
+        return null;
+    }
+    // Pour "^8.1 || ^8.2", le minimum est le plus petit de chaque alternative.
+    $candidates = [];
+    foreach (preg_split('/\s*\|\|?\s*/', $constraint) as $alt) {
+        if (preg_match('/(?:^|[\s,])(?:\^|~|>=|==|=)?\s*v?(\d+)(?:\.(\d+|\*))?/', ' ' . $alt, $m)) {
+            $minor = (isset($m[2]) && $m[2] !== '*') ? $m[2] : '0';
+            $candidates[] = $m[1] . '.' . $minor;
+        }
+    }
+    if ($candidates === []) {
+        return null;
+    }
+    usort($candidates, 'version_compare');
+
+    return $candidates[0];
+}
+
+/** Versions PHP supportées (parmi SUPPORTED_PHP) qui satisfont grossièrement la contrainte. */
+function phpMatrix(?string $constraint, ?string $min): array
+{
+    if ($min === null) {
+        return [];
+    }
+    $max = null;
+    if ($constraint !== null && preg_match('/<\s*(\d+\.\d+)/', $constraint, $m)) {
+        $max = $m[1];
+    }
+    $onlyMajor = $constraint !== null && preg_match('/^\s*(~\s*\d+\.\d+\.\d+|\d+\.\d+\.\*)\s*$/', $constraint) ? $min : null;
+
+    return array_values(array_filter(SUPPORTED_PHP, static function (string $v) use ($min, $max, $onlyMajor, $constraint): bool {
+        if (version_compare($v, $min, '<')) {
+            return false;
+        }
+        if ($onlyMajor !== null) {
+            return $v === $onlyMajor;
+        }
+        if ($max !== null && version_compare($v, $max, '>=')) {
+            return false;
+        }
+        // ^8.x reste dans la majeure 8
+        if ($constraint !== null && preg_match('/^\s*\^\s*(\d+)/', $constraint, $m) && !str_contains($constraint, '|')) {
+            return explode('.', $v)[0] === $m[1];
+        }
+
+        return true;
+    }));
+}
+
+function normalizeVersion(string $v): string
+{
+    return ltrim($v, 'v');
+}
+
+// ---------------------------------------------------------------------------
+
+$composer = readJson($projectDir . '/composer.json');
+if ($composer === null) {
+    fail("Aucun composer.json lisible dans {$projectDir}. Ce n'est pas un projet PHP/Composer.");
+}
+$lock = readJson($projectDir . '/composer.lock');
+$registry = readJson(__DIR__ . '/../registry/tools.json') ?? ['tools' => []];
+
+$require = $composer['require'] ?? [];
+$requireDev = $composer['require-dev'] ?? [];
+$allRequired = $require + $requireDev;
+
+// Paquets installés (lock) : nom => version
+$locked = [];
+foreach (['packages', 'packages-dev'] as $section) {
+    foreach ($lock[$section] ?? [] as $pkg) {
+        $locked[$pkg['name']] = normalizeVersion((string) $pkg['version']);
+    }
+}
+$has = static fn (string $p): bool => isset($allRequired[$p]) || isset($locked[$p]);
+
+// --- PHP ---------------------------------------------------------------------
+$phpConstraint = $require['php'] ?? null;
+$platformPhp = $composer['config']['platform']['php'] ?? null;
+$phpMin = minVersion($phpConstraint);
+$php = [
+    'constraint' => $phpConstraint,
+    'platform' => $platformPhp,
+    'min' => $platformPhp !== null ? implode('.', array_slice(explode('.', (string) $platformPhp), 0, 2)) : $phpMin,
+    'local' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
+];
+$php['ciMatrix'] = phpMatrix($phpConstraint, $php['min']);
+$warnings = [];
+if ($phpConstraint === null) {
+    $warnings[] = 'Aucune contrainte "php" dans composer.json : la matrice CI ne peut pas être déduite.';
+}
+if ($php['min'] !== null && version_compare(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION, $php['min'], '<')) {
+    $warnings[] = "Le PHP local ({$php['local']}) est plus ancien que le minimum du projet ({$php['min']}).";
+}
+
+// --- Symfony -----------------------------------------------------------------
+$sfVersion = null;
+$sfSource = null;
+foreach (['symfony/framework-bundle', 'symfony/http-kernel', 'symfony/symfony'] as $pkg) {
+    if (isset($locked[$pkg])) {
+        $sfVersion = $locked[$pkg];
+        $sfSource = "composer.lock ({$pkg})";
+        break;
+    }
+}
+$sfRequire = $composer['extra']['symfony']['require'] ?? null;
+if ($sfVersion === null) {
+    $constraint = $sfRequire ?? $allRequired['symfony/framework-bundle'] ?? $allRequired['symfony/symfony'] ?? null;
+    if ($constraint !== null) {
+        $sfVersion = minVersion($constraint);
+        $sfSource = $sfRequire !== null ? 'composer.json (extra.symfony.require)' : 'composer.json (require)';
+    }
+}
+$symfony = null;
+if ($sfVersion !== null) {
+    [$maj, $min] = array_pad(explode('.', $sfVersion), 2, '0');
+    $symfony = [
+        'version' => $sfVersion,
+        'branch' => "{$maj}.{$min}",
+        'source' => $sfSource,
+        'extraRequire' => $sfRequire,
+        // LTS : x.4
+        'lts' => $min === '4',
+        'flex' => $has('symfony/flex'),
+    ];
+    if ($sfRequire !== null && ($req = minVersion($sfRequire)) !== null && $req !== $symfony['branch']) {
+        $warnings[] = "Symfony installé en {$symfony['branch']} alors que extra.symfony.require vaut {$sfRequire} (Flex inactif ou contrainte à mettre à jour ?).";
+    }
+} else {
+    $warnings[] = "Symfony non détecté (pas de symfony/framework-bundle). Le plugin vise les projets Symfony ; certaines étapes seront limitées.";
+}
+
+// --- Composants utiles pour la CI -----------------------------------------
+$features = [
+    'console' => is_file($projectDir . '/bin/console'),
+    'doctrineOrm' => $has('doctrine/orm') || $has('doctrine/doctrine-bundle'),
+    'doctrineMigrations' => $has('doctrine/doctrine-migrations-bundle'),
+    'twig' => $has('symfony/twig-bundle') || $has('twig/twig'),
+    'browserKit' => $has('symfony/browser-kit'),
+    'panther' => $has('symfony/panther'),
+    'messenger' => $has('symfony/messenger'),
+    'apiPlatform' => $has('api-platform/core') || $has('api-platform/symfony'),
+    'assetMapper' => $has('symfony/asset-mapper'),
+    'webpackEncore' => $has('symfony/webpack-encore-bundle'),
+];
+$features['functionalTests'] = $features['browserKit'] || $features['panther'];
+
+// Base de données (DATABASE_URL dans .env / .env.test)
+$dbDriver = null;
+foreach (['.env.test', '.env'] as $envFile) {
+    $content = @file_get_contents($projectDir . '/' . $envFile);
+    if ($content !== false && preg_match('/^\s*DATABASE_URL\s*=\s*"?([a-z0-9]+):/mi', $content, $m)) {
+        $dbDriver = strtolower($m[1]);
+        break;
+    }
+}
+$features['database'] = $dbDriver;
+
+// --- Outils du catalogue déjà présents -------------------------------------
+$detectedTools = [];
+foreach ($registry['tools'] as $id => $tool) {
+    $foundPackage = null;
+    foreach ($tool['packages'] ?? [] as $pkg) {
+        if ($has($pkg)) {
+            $foundPackage = $pkg;
+            break;
+        }
+    }
+    $foundConfig = null;
+    foreach ($tool['configFiles'] ?? [] as $file) {
+        if (is_file($projectDir . '/' . $file)) {
+            $foundConfig = $file;
+            break;
+        }
+    }
+    if ($foundPackage !== null || $foundConfig !== null) {
+        $detectedTools[$id] = array_filter([
+            'package' => $foundPackage,
+            'version' => $foundPackage !== null ? ($locked[$foundPackage] ?? $allRequired[$foundPackage] ?? null) : null,
+            'config' => $foundConfig,
+        ], static fn ($v) => $v !== null);
+    }
+}
+
+// --- Existant CI / git -------------------------------------------------------
+$workflows = [];
+foreach (glob($projectDir . '/.github/workflows/*.{yml,yaml}', GLOB_BRACE) ?: [] as $wf) {
+    $workflows[] = substr($wf, strlen($projectDir) + 1);
+}
+
+$result = [
+    'ok' => true,
+    'projectDir' => $projectDir,
+    'projectName' => $composer['name'] ?? basename($projectDir),
+    'php' => $php,
+    'symfony' => $symfony,
+    'features' => $features,
+    'detectedTools' => (object) $detectedTools,
+    'ci' => [
+        'githubWorkflows' => $workflows,
+        'git' => is_dir($projectDir . '/.git'),
+    ],
+    'composerLock' => $lock !== null,
+    'warnings' => $warnings,
+];
+
+// --- Écriture de .symfony-ci.json ------------------------------------------
+if ($write) {
+    $configPath = $projectDir . '/' . CONFIG_FILE;
+    $existing = readJson($configPath) ?? [];
+    $tools = $existing['tools'] ?? [];
+    foreach (array_keys($detectedTools) as $id) {
+        // Un outil déjà présent dans le projet est considéré comme activé,
+        // sauf si l'utilisateur l'a explicitement désactivé.
+        $tools[$id] ??= ['enabled' => true, 'source' => 'detected'];
+    }
+    ksort($tools);
+    $config = [
+        '$schema' => 'symfony-ci/config-v1',
+        'php' => [
+            'min' => $existing['php']['min'] ?? $php['min'],
+            'matrix' => $existing['php']['matrix'] ?? $php['ciMatrix'],
+        ],
+        'symfony' => $symfony !== null ? ['branch' => $symfony['branch']] : null,
+        'ci' => $existing['ci'] ?? [
+            'provider' => 'github-actions',
+            'workflowFile' => '.github/workflows/ci.yaml',
+        ],
+        'preCommit' => $existing['preCommit'] ?? [
+            'enabled' => true,
+            'tools' => 'fast', // "fast" = outils rapides seulement, "all", ou une liste d'ids
+        ],
+        'tools' => (object) $tools,
+        'detectedAt' => date('c'),
+    ];
+    file_put_contents($configPath, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
+    $result['configWritten'] = CONFIG_FILE;
+    $result['configCreated'] = $existing === [];
+}
+
+echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;
