@@ -271,6 +271,8 @@ if ($write) {
             'provider' => 'github-actions',
             'workflowFile' => '.github/workflows/ci.yaml',
         ],
+        // Préréglage choisi à l'init (voir registry/tools.json > presets) ; null tant que l'utilisateur n'a pas choisi.
+        'preset' => $existing['preset'] ?? null,
         'preCommit' => $existing['preCommit'] ?? [
             'enabled' => true,
             'tools' => 'fast', // "fast" = outils rapides seulement, "all", ou une liste d'ids

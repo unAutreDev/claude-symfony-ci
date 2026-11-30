@@ -51,6 +51,17 @@ Points d'extension prévus :
   mode avant commit (`preCommit.tools` : `fast`, `all` ou liste d'ids). Le workflow et le hook seront
   générés à partir de ce fichier.
 
+## Préréglages
+
+| Préréglage | Outils |
+|---|---|
+| **Essentiels** (défaut) | PHP Parallel Lint, PHP-CS-Fixer *ou* PHPCS, PHPStan + extension Symfony, PHPUnit *ou* Pest, composer audit, linters Symfony |
+| **Qualité renforcée** | Essentiels + Deptrac, Rector, Infection, composer-normalize, composer-unused, Twig-CS-Fixer (si Twig) |
+| **Complet** | Qualité renforcée + PHPArkitect, ComposerRequireChecker, PHPMD, ParaTest |
+
+À l'init, le plugin propose un préréglage puis on ajuste outil par outil avec `add`/`remove`.
+PhpMetrics et churn-php restent hors préréglages (rapports à lire plutôt que contrôles bloquants).
+
 ## Catalogue (20 outils)
 
 Base : PHP-CS-Fixer ou PHPCS, PHPStan (+ extension Symfony), PHPUnit ou Pest.

@@ -33,12 +33,17 @@ Arguments reçus : `$ARGUMENTS`
    - Outils du catalogue déjà présents (`detectedTools`) et workflows GitHub existants
    - Les `warnings`, s'il y en a
 4. Si la config a été écrite, dis-le (`configCreated` indique une création).
-5. Termine en suggérant la suite : choisir les outils de base (PHP-CS-Fixer **ou** PHPCS,
-   PHPStan, PHPUnit **ou** Pest) s'ils ne sont pas déjà présents.
+5. Termine en proposant un préréglage (`presets` dans `registry/tools.json`), **Essentiels** par défaut :
+   PHP Parallel Lint, PHP-CS-Fixer **ou** PHPCS, PHPStan + extension Symfony, PHPUnit **ou** Pest,
+   composer audit, linters Symfony. Une sous-liste `[a, b]` est un choix exclusif : si un des deux
+   outils est déjà présent dans le projet, garde-le ; sinon demande, avec le premier en défaut.
+   Signale ce qui est déjà en place et ce qui manquerait. Pour `init`, enregistre le préréglage
+   choisi dans le champ `preset` de `.symfony-ci.json` (l'installation des outils arrive à l'étape 2).
 
 ### `list`
 
-Lis `registry/tools.json` et affiche les outils regroupés par `group`, en séparant `base` et `optional`,
+Lis `registry/tools.json`. Affiche d'abord les préréglages (`presets`, en résolvant `extends`), puis
+les outils regroupés par `group`, en séparant `base` et `optional`,
 et en marquant ceux activés dans `.symfony-ci.json`. Rappelle que dans un groupe `exclusive`
 un seul outil peut être actif (ex. PHPUnit ou Pest).
 

@@ -1,40 +1,317 @@
 {
-  "$comment": "Catalogue des outils connus du plugin. Étape 1 : identification et détection. Étape 2 ajoutera pour chaque outil : install, config (fichiers modèles), commande d'exécution, job CI.",
+  "$comment": "Catalogue des outils connus du plugin. Étape 1 : identification et détection. Étape 2 ajoutera pour chaque outil : install, config (fichiers modèles), commande d'exécution, job CI. Les 'presets' proposent des sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (groupe exclusif, le premier est le défaut). Les outils dont les 'requires' ne sont pas satisfaits (ex. twig) sont ignorés.",
   "schemaVersion": 1,
   "groups": {
-    "coding-style": { "label": "Style de code", "exclusive": true },
-    "static-analysis": { "label": "Analyse statique", "exclusive": false },
-    "tests": { "label": "Framework de tests", "exclusive": true },
-    "architecture": { "label": "Architecture", "exclusive": false },
-    "refactoring": { "label": "Refactoring", "exclusive": false },
-    "security": { "label": "Sécurité des dépendances", "exclusive": false },
-    "lint": { "label": "Linters", "exclusive": false },
-    "composer": { "label": "Hygiène Composer", "exclusive": false },
-    "mutation": { "label": "Tests de mutation", "exclusive": false },
-    "metrics": { "label": "Métriques", "exclusive": false },
-    "performance": { "label": "Performance des tests", "exclusive": false }
+    "coding-style": {
+      "label": "Style de code",
+      "exclusive": true
+    },
+    "static-analysis": {
+      "label": "Analyse statique",
+      "exclusive": false
+    },
+    "tests": {
+      "label": "Framework de tests",
+      "exclusive": true
+    },
+    "architecture": {
+      "label": "Architecture",
+      "exclusive": false
+    },
+    "refactoring": {
+      "label": "Refactoring",
+      "exclusive": false
+    },
+    "security": {
+      "label": "Sécurité des dépendances",
+      "exclusive": false
+    },
+    "lint": {
+      "label": "Linters",
+      "exclusive": false
+    },
+    "composer": {
+      "label": "Hygiène Composer",
+      "exclusive": false
+    },
+    "mutation": {
+      "label": "Tests de mutation",
+      "exclusive": false
+    },
+    "metrics": {
+      "label": "Métriques",
+      "exclusive": false
+    },
+    "performance": {
+      "label": "Performance des tests",
+      "exclusive": false
+    }
+  },
+  "presets": {
+    "essentiels": {
+      "label": "Essentiels",
+      "description": "Le minimum recommandé sur tout projet Symfony : rapide, peu de configuration.",
+      "tools": [
+        "parallel-lint",
+        [
+          "php-cs-fixer",
+          "phpcs"
+        ],
+        "phpstan",
+        [
+          "phpunit",
+          "pest"
+        ],
+        "composer-audit",
+        "symfony-lint"
+      ],
+      "default": true
+    },
+    "qualite": {
+      "label": "Qualité renforcée",
+      "description": "Essentiels + architecture, modernisation, mutation et hygiène Composer.",
+      "extends": "essentiels",
+      "tools": [
+        "deptrac",
+        "rector",
+        "infection",
+        "composer-normalize",
+        "composer-unused",
+        "twig-cs-fixer"
+      ]
+    },
+    "complet": {
+      "label": "Complet",
+      "description": "Tout le catalogue optionnel (hors métriques lourdes à interpréter).",
+      "extends": "qualite",
+      "tools": [
+        "phparkitect",
+        "composer-require-checker",
+        "phpmd",
+        "paratest"
+      ]
+    }
   },
   "tools": {
-    "php-cs-fixer":   { "name": "PHP-CS-Fixer", "group": "coding-style", "tier": "base", "packages": ["friendsofphp/php-cs-fixer"], "configFiles": [".php-cs-fixer.dist.php", ".php-cs-fixer.php"] },
-    "phpcs":          { "name": "PHP_CodeSniffer", "group": "coding-style", "tier": "base", "packages": ["squizlabs/php_codesniffer"], "configFiles": ["phpcs.xml.dist", "phpcs.xml", ".phpcs.xml.dist"] },
-    "phpstan":        { "name": "PHPStan (+ extension Symfony)", "group": "static-analysis", "tier": "base", "packages": ["phpstan/phpstan"], "extraPackages": ["phpstan/phpstan-symfony", "phpstan/extension-installer"], "configFiles": ["phpstan.dist.neon", "phpstan.neon", "phpstan.neon.dist"] },
-    "phpunit":        { "name": "PHPUnit", "group": "tests", "tier": "base", "packages": ["phpunit/phpunit", "symfony/phpunit-bridge"], "configFiles": ["phpunit.dist.xml", "phpunit.xml.dist", "phpunit.xml"] },
-    "pest":           { "name": "Pest", "group": "tests", "tier": "base", "packages": ["pestphp/pest"], "configFiles": ["tests/Pest.php"] },
-
-    "deptrac":        { "name": "Deptrac", "group": "architecture", "tier": "optional", "packages": ["deptrac/deptrac", "qossmic/deptrac", "qossmic/deptrac-shim"], "configFiles": ["deptrac.yaml", "depfile.yaml"] },
-    "phparkitect":    { "name": "PHPArkitect", "group": "architecture", "tier": "optional", "packages": ["phparkitect/phparkitect"], "configFiles": ["phparkitect.php"] },
-    "rector":         { "name": "Rector", "group": "refactoring", "tier": "optional", "packages": ["rector/rector"], "configFiles": ["rector.php"] },
-    "composer-audit": { "name": "composer audit", "group": "security", "tier": "optional", "builtin": "composer" },
-    "symfony-lint":   { "name": "Linters Symfony (lint:container, lint:yaml, lint:twig)", "group": "lint", "tier": "optional", "builtin": "symfony-console" },
-    "twig-cs-fixer":  { "name": "Twig-CS-Fixer", "group": "lint", "tier": "optional", "packages": ["vincentlanglet/twig-cs-fixer"], "configFiles": [".twig-cs-fixer.php", ".twig-cs-fixer.dist.php"], "requires": ["twig"] },
-    "parallel-lint":  { "name": "PHP Parallel Lint", "group": "lint", "tier": "optional", "packages": ["php-parallel-lint/php-parallel-lint"] },
-    "infection":      { "name": "Infection (tests de mutation)", "group": "mutation", "tier": "optional", "packages": ["infection/infection"], "configFiles": ["infection.json5", "infection.json", "infection.json.dist"] },
-    "composer-normalize":       { "name": "composer-normalize", "group": "composer", "tier": "optional", "packages": ["ergebnis/composer-normalize"] },
-    "composer-unused":          { "name": "composer-unused", "group": "composer", "tier": "optional", "packages": ["icanhazstring/composer-unused"], "configFiles": ["composer-unused.php"] },
-    "composer-require-checker": { "name": "ComposerRequireChecker", "group": "composer", "tier": "optional", "packages": ["maglnet/composer-require-checker"] },
-    "phpmd":          { "name": "PHPMD", "group": "static-analysis", "tier": "optional", "packages": ["phpmd/phpmd"], "configFiles": ["phpmd.xml", "phpmd.xml.dist"] },
-    "phpmetrics":     { "name": "PhpMetrics", "group": "metrics", "tier": "optional", "packages": ["phpmetrics/phpmetrics"] },
-    "churn":          { "name": "churn-php", "group": "metrics", "tier": "optional", "packages": ["bmitch/churn-php"], "configFiles": ["churn.yml"] },
-    "paratest":       { "name": "ParaTest", "group": "performance", "tier": "optional", "packages": ["brianium/paratest"], "requires": ["phpunit"] }
+    "php-cs-fixer": {
+      "name": "PHP-CS-Fixer",
+      "group": "coding-style",
+      "tier": "base",
+      "packages": [
+        "friendsofphp/php-cs-fixer"
+      ],
+      "configFiles": [
+        ".php-cs-fixer.dist.php",
+        ".php-cs-fixer.php"
+      ]
+    },
+    "phpcs": {
+      "name": "PHP_CodeSniffer",
+      "group": "coding-style",
+      "tier": "base",
+      "packages": [
+        "squizlabs/php_codesniffer"
+      ],
+      "configFiles": [
+        "phpcs.xml.dist",
+        "phpcs.xml",
+        ".phpcs.xml.dist"
+      ]
+    },
+    "phpstan": {
+      "name": "PHPStan (+ extension Symfony)",
+      "group": "static-analysis",
+      "tier": "base",
+      "packages": [
+        "phpstan/phpstan"
+      ],
+      "extraPackages": [
+        "phpstan/phpstan-symfony",
+        "phpstan/extension-installer"
+      ],
+      "configFiles": [
+        "phpstan.dist.neon",
+        "phpstan.neon",
+        "phpstan.neon.dist"
+      ]
+    },
+    "phpunit": {
+      "name": "PHPUnit",
+      "group": "tests",
+      "tier": "base",
+      "packages": [
+        "phpunit/phpunit",
+        "symfony/phpunit-bridge"
+      ],
+      "configFiles": [
+        "phpunit.dist.xml",
+        "phpunit.xml.dist",
+        "phpunit.xml"
+      ]
+    },
+    "pest": {
+      "name": "Pest",
+      "group": "tests",
+      "tier": "base",
+      "packages": [
+        "pestphp/pest"
+      ],
+      "configFiles": [
+        "tests/Pest.php"
+      ]
+    },
+    "deptrac": {
+      "name": "Deptrac",
+      "group": "architecture",
+      "tier": "optional",
+      "packages": [
+        "deptrac/deptrac",
+        "qossmic/deptrac",
+        "qossmic/deptrac-shim"
+      ],
+      "configFiles": [
+        "deptrac.yaml",
+        "depfile.yaml"
+      ]
+    },
+    "phparkitect": {
+      "name": "PHPArkitect",
+      "group": "architecture",
+      "tier": "optional",
+      "packages": [
+        "phparkitect/phparkitect"
+      ],
+      "configFiles": [
+        "phparkitect.php"
+      ]
+    },
+    "rector": {
+      "name": "Rector",
+      "group": "refactoring",
+      "tier": "optional",
+      "packages": [
+        "rector/rector"
+      ],
+      "configFiles": [
+        "rector.php"
+      ]
+    },
+    "composer-audit": {
+      "name": "composer audit",
+      "group": "security",
+      "tier": "optional",
+      "builtin": "composer"
+    },
+    "symfony-lint": {
+      "name": "Linters Symfony (lint:container, lint:yaml, lint:twig)",
+      "group": "lint",
+      "tier": "optional",
+      "builtin": "symfony-console"
+    },
+    "twig-cs-fixer": {
+      "name": "Twig-CS-Fixer",
+      "group": "lint",
+      "tier": "optional",
+      "packages": [
+        "vincentlanglet/twig-cs-fixer"
+      ],
+      "configFiles": [
+        ".twig-cs-fixer.php",
+        ".twig-cs-fixer.dist.php"
+      ],
+      "requires": [
+        "twig"
+      ]
+    },
+    "parallel-lint": {
+      "name": "PHP Parallel Lint",
+      "group": "lint",
+      "tier": "optional",
+      "packages": [
+        "php-parallel-lint/php-parallel-lint"
+      ]
+    },
+    "infection": {
+      "name": "Infection (tests de mutation)",
+      "group": "mutation",
+      "tier": "optional",
+      "packages": [
+        "infection/infection"
+      ],
+      "configFiles": [
+        "infection.json5",
+        "infection.json",
+        "infection.json.dist"
+      ]
+    },
+    "composer-normalize": {
+      "name": "composer-normalize",
+      "group": "composer",
+      "tier": "optional",
+      "packages": [
+        "ergebnis/composer-normalize"
+      ]
+    },
+    "composer-unused": {
+      "name": "composer-unused",
+      "group": "composer",
+      "tier": "optional",
+      "packages": [
+        "icanhazstring/composer-unused"
+      ],
+      "configFiles": [
+        "composer-unused.php"
+      ]
+    },
+    "composer-require-checker": {
+      "name": "ComposerRequireChecker",
+      "group": "composer",
+      "tier": "optional",
+      "packages": [
+        "maglnet/composer-require-checker"
+      ]
+    },
+    "phpmd": {
+      "name": "PHPMD",
+      "group": "static-analysis",
+      "tier": "optional",
+      "packages": [
+        "phpmd/phpmd"
+      ],
+      "configFiles": [
+        "phpmd.xml",
+        "phpmd.xml.dist"
+      ]
+    },
+    "phpmetrics": {
+      "name": "PhpMetrics",
+      "group": "metrics",
+      "tier": "optional",
+      "packages": [
+        "phpmetrics/phpmetrics"
+      ]
+    },
+    "churn": {
+      "name": "churn-php",
+      "group": "metrics",
+      "tier": "optional",
+      "packages": [
+        "bmitch/churn-php"
+      ],
+      "configFiles": [
+        "churn.yml"
+      ]
+    },
+    "paratest": {
+      "name": "ParaTest",
+      "group": "performance",
+      "tier": "optional",
+      "packages": [
+        "brianium/paratest"
+      ],
+      "requires": [
+        "phpunit"
+      ]
+    }
   }
 }
