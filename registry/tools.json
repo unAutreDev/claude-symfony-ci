@@ -1,5 +1,5 @@
 {
-  "$comment": "Catalogue des outils connus du plugin. Étape 1 : identification et détection. Étape 2 ajoutera pour chaque outil : install, config (fichiers modèles), commande d'exécution, job CI. Les 'presets' proposent des sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (groupe exclusif, le premier est le défaut). Les outils dont les 'requires' ne sont pas satisfaits (ex. twig) sont ignorés. 'conflicts' liste les outils incompatibles (relation symétrique, vérifiée par detect.php) : ils ne peuvent pas être activés ensemble.",
+  "$comment": "Catalogue des outils connus du plugin. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés de 'features' de detect.php) et/ou {tools: [...]} ; un outil dont les prérequis manquent est ignoré par les préréglages. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (le premier est le défaut). Étape 2 ajoutera pour chaque outil : install, modèles de config, commande d'exécution, job CI. Vérifier la cohérence avec : php scripts/check-registry.php",
   "schemaVersion": 1,
   "groups": {
     "coding-style": {
@@ -213,7 +213,8 @@
       "name": "composer audit",
       "group": "security",
       "tier": "optional",
-      "builtin": "composer"
+      "builtin": "composer",
+      "$comment": "Intégré à Composer depuis la 2.4."
     },
     "symfony-lint": {
       "name": "Linters Symfony (lint:container, lint:yaml, lint:twig)",
@@ -232,9 +233,11 @@
         ".twig-cs-fixer.php",
         ".twig-cs-fixer.dist.php"
       ],
-      "requires": [
-        "twig"
-      ]
+      "requires": {
+        "features": [
+          "twig"
+        ]
+      }
     },
     "parallel-lint": {
       "name": "PHP Parallel Lint",
@@ -322,9 +325,11 @@
       "packages": [
         "brianium/paratest"
       ],
-      "requires": [
-        "phpunit"
-      ]
+      "requires": {
+        "tools": [
+          "phpunit"
+        ]
+      }
     },
     "mago": {
       "name": "Mago (formateur + linter + analyseur, en Rust)",
@@ -344,7 +349,8 @@
       "replaces": [
         "coding-style",
         "static-analysis"
-      ]
+      ],
+      "$comment": "Peut aussi être installé en binaire autonome (hors Composer) : mago.toml suffit alors à le détecter."
     }
   }
 }

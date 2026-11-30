@@ -22,7 +22,7 @@ $write = in_array('--write', $args, true);
 $args = array_values(array_filter($args, static fn (string $a): bool => !str_starts_with($a, '--')));
 $projectDir = rtrim($args[0] ?? getcwd(), '/');
 
-function fail(string $message): never
+function fail(string $message): void
 {
     fwrite(STDERR, $message . PHP_EOL);
     echo json_encode(['ok' => false, 'error' => $message], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;
@@ -117,7 +117,11 @@ foreach (['packages', 'packages-dev'] as $section) {
         $locked[$pkg['name']] = normalizeVersion((string) $pkg['version']);
     }
 }
+// $has : paquet présent, même en dépendance indirecte (pour les fonctionnalités du projet).
+// $direct : paquet demandé explicitement dans composer.json (pour les outils, sinon Rector
+// ferait détecter PHPStan, Pest ferait détecter PHPUnit, etc.).
 $has = static fn (string $p): bool => isset($allRequired[$p]) || isset($locked[$p]);
+$direct = static fn (string $p): bool => isset($allRequired[$p]);
 
 // --- PHP ---------------------------------------------------------------------
 $phpConstraint = $require['php'] ?? null;
@@ -168,7 +172,10 @@ if ($sfVersion !== null) {
         'lts' => $min === '4',
         'flex' => $has('symfony/flex'),
     ];
-    if ($sfRequire !== null && ($req = minVersion($sfRequire)) !== null && $req !== $symfony['branch']) {
+    $req = $sfRequire !== null ? minVersion($sfRequire) : null;
+    $pinned = $sfRequire !== null && preg_match('/^\s*\d+\.\d+\.\*\s*$/', $sfRequire) === 1;
+    if ($req !== null && $sfSource !== null && str_starts_with($sfSource, 'composer.lock')
+        && (version_compare($symfony['branch'], $req, '<') || ($pinned && $req !== $symfony['branch']))) {
         $warnings[] = "Symfony installé en {$symfony['branch']} alors que extra.symfony.require vaut {$sfRequire} (Flex inactif ou contrainte à mettre à jour ?).";
     }
 } else {
@@ -192,9 +199,9 @@ $features['functionalTests'] = $features['browserKit'] || $features['panther'];
 
 // Base de données (DATABASE_URL dans .env / .env.test)
 $dbDriver = null;
-foreach (['.env.test', '.env'] as $envFile) {
+foreach (['.env.test', '.env.local', '.env'] as $envFile) {
     $content = @file_get_contents($projectDir . '/' . $envFile);
-    if ($content !== false && preg_match('/^\s*DATABASE_URL\s*=\s*"?([a-z0-9]+):/mi', $content, $m)) {
+    if ($content !== false && preg_match('/^\s*DATABASE_URL\s*=\s*["\']?([a-z0-9]+):/mi', $content, $m)) {
         $dbDriver = strtolower($m[1]);
         break;
     }
@@ -206,7 +213,7 @@ $detectedTools = [];
 foreach ($registry['tools'] as $id => $tool) {
     $foundPackage = null;
     foreach ($tool['packages'] ?? [] as $pkg) {
-        if ($has($pkg)) {
+        if ($direct($pkg)) {
             $foundPackage = $pkg;
             break;
         }
@@ -240,6 +247,23 @@ foreach (array_keys($detectedTools) as $id) {
     }
 }
 
+// --- Groupes exclusifs (ex. PHPUnit et Pest, PHP-CS-Fixer et PHPCS) ---------
+$byGroup = [];
+foreach (array_keys($detectedTools) as $id) {
+    $group = $registry['tools'][$id]['group'] ?? null;
+    if ($group !== null && ($registry['groups'][$group]['exclusive'] ?? false)) {
+        $byGroup[$group][] = $id;
+    }
+}
+foreach ($byGroup as $group => $ids) {
+    if (count($ids) > 1) {
+        $conflicts[] = $ids;
+        $label = $registry['groups'][$group]['label'] ?? $group;
+        $warnings[] = "Plusieurs outils du groupe exclusif « {$label} » sont présents : " . implode(', ', $ids) . '. Il faudra en garder un seul.';
+    }
+}
+$inConflict = array_values(array_unique(array_merge([], ...$conflicts)));
+
 // --- Existant CI / git -------------------------------------------------------
 $workflows = [];
 foreach (glob($projectDir . '/.github/workflows/*.{yml,yaml}', GLOB_BRACE) ?: [] as $wf) {
@@ -258,7 +282,7 @@ $result = [
         'githubWorkflows' => $workflows,
         'git' => is_dir($projectDir . '/.git'),
     ],
-    'conflicts' => $conflicts,
+    'conflicts' => $conflicts, // paires d'outils incompatibles et groupes exclusifs en double
     'composerLock' => $lock !== null,
     'warnings' => $warnings,
 ];
@@ -266,12 +290,19 @@ $result = [
 // --- Écriture de .symfony-ci.json ------------------------------------------
 if ($write) {
     $configPath = $projectDir . '/' . CONFIG_FILE;
+    $configExisted = is_file($configPath);
+    if ($configExisted && readJson($configPath) === null) {
+        fail(CONFIG_FILE . " existe mais n'est pas un JSON valide : corrige-le ou supprime-le avant de relancer (il n'a pas été modifié).");
+    }
     $existing = readJson($configPath) ?? [];
     $tools = $existing['tools'] ?? [];
     foreach (array_keys($detectedTools) as $id) {
         // Un outil déjà présent dans le projet est considéré comme activé,
         // sauf si l'utilisateur l'a explicitement désactivé.
-        $tools[$id] ??= ['enabled' => true, 'source' => 'detected'];
+        // En cas de conflit, rien n'est activé d'office : c'est à l'utilisateur de trancher.
+        $tools[$id] ??= in_array($id, $inConflict, true)
+            ? ['enabled' => false, 'source' => 'detected', 'pending' => 'conflict']
+            : ['enabled' => true, 'source' => 'detected'];
     }
     ksort($tools);
     $config = [
@@ -280,7 +311,7 @@ if ($write) {
             'min' => $existing['php']['min'] ?? $php['min'],
             'matrix' => $existing['php']['matrix'] ?? $php['ciMatrix'],
         ],
-        'symfony' => $symfony !== null ? ['branch' => $symfony['branch']] : null,
+        'symfony' => $symfony !== null ? ['branch' => $symfony['branch']] : ($existing['symfony'] ?? null),
         'ci' => $existing['ci'] ?? [
             'provider' => 'github-actions',
             'workflowFile' => '.github/workflows/ci.yaml',
@@ -296,7 +327,7 @@ if ($write) {
     ];
     file_put_contents($configPath, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
     $result['configWritten'] = CONFIG_FILE;
-    $result['configCreated'] = $existing === [];
+    $result['configCreated'] = !$configExisted;
 }
 
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;

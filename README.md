@@ -11,17 +11,17 @@ de lancer ces outils avant chaque commit.
 Le dépôt est à la fois le plugin et un « marketplace » Claude Code :
 
 ```
-/plugin marketplace add unAutreDev/<nom-du-depot>     # ou un chemin local
+/plugin marketplace add unAutreDev/claude-symfony-ci     # ou un chemin local
 /plugin install symfony-ci@unautredev-tools
 ```
 
-Prérequis côté projet : PHP ≥ 8.1 en local et Composer.
+Prérequis côté projet : PHP ≥ 8.0 en local et Composer.
 
 ## Commandes
 
 | Commande | Statut | Rôle |
 |---|---|---|
-| `/symfony-ci` ou `/symfony-ci status` | ✅ | Détecte PHP, Symfony, composants et outils déjà en place |
+| `/symfony-ci` ou `/symfony-ci status` | ✅ | Détecte PHP, Symfony, composants et outils déjà en place (n'écrit rien) |
 | `/symfony-ci init` | ✅ | Idem + crée/met à jour `.symfony-ci.json` |
 | `/symfony-ci list` | ✅ | Liste le catalogue d'outils |
 | `/symfony-ci add <outil>` / `remove <outil>` | étape 2 | Installe/retire le paquet, sa config, et met à jour le workflow |
@@ -37,8 +37,9 @@ commands/
   symfony-ci.md        la commande /symfony-ci et l'aiguillage des sous-commandes
 scripts/
   detect.php           détection (sortie JSON, --write pour écrire .symfony-ci.json)
+  check-registry.php   vérifie la cohérence du catalogue (à lancer après chaque modification)
 registry/
-  tools.json           catalogue des outils (groupes, paquets, fichiers de config)
+  tools.json           catalogue des outils (groupes, conflits, prérequis, préréglages)
 ```
 
 Points d'extension prévus :
@@ -46,7 +47,10 @@ Points d'extension prévus :
 - **`registry/tools.json`** : chaque outil a un `group` (les groupes `exclusive` n'autorisent qu'un outil :
   PHPUnit *ou* Pest, PHP-CS-Fixer *ou* PHPCS) et un `tier` (`base`/`optional`). L'étape 2 y ajoutera
   pour chaque outil l'installation, les modèles de config, la commande à lancer et son job CI.
-  Ajouter un outil = ajouter une entrée.
+  Ajouter un outil = ajouter une entrée, puis lancer `php scripts/check-registry.php`.
+- **Détection** : un outil n'est reconnu que s'il est demandé directement dans `composer.json` (ou si son
+  fichier de config existe), pas s'il arrive en dépendance indirecte (Rector embarque PHPStan, Pest
+  embarque PHPUnit). Les outils en conflit ne sont jamais activés d'office.
 - **`.symfony-ci.json`** (dans le projet) : source de vérité des outils activés, de la matrice PHP et du
   mode avant commit (`preCommit.tools` : `fast`, `all` ou liste d'ids). Le workflow et le hook seront
   générés à partir de ce fichier.
