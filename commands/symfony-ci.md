@@ -39,13 +39,18 @@ Arguments reçus : `$ARGUMENTS`
    outils est déjà présent dans le projet, garde-le ; sinon demande, avec le premier en défaut.
    Signale ce qui est déjà en place et ce qui manquerait. Pour `init`, enregistre le préréglage
    choisi dans le champ `preset` de `.symfony-ci.json` (l'installation des outils arrive à l'étape 2).
+6. Propose aussi l'alternative **Mago** (optionnelle, jamais par défaut) : il remplace PHP-CS-Fixer/PHPCS
+   et PHPStan. Un outil ne peut jamais être activé en même temps qu'un outil listé dans ses `conflicts`
+   (relation symétrique) : si Mago est retenu, retire ces outils du préréglage, et inversement.
+   Si `conflicts` n'est pas vide dans la détection, signale-le et demande lequel garder.
 
 ### `list`
 
 Lis `registry/tools.json`. Affiche d'abord les préréglages (`presets`, en résolvant `extends`), puis
 les outils regroupés par `group`, en séparant `base` et `optional`,
 et en marquant ceux activés dans `.symfony-ci.json`. Rappelle que dans un groupe `exclusive`
-un seul outil peut être actif (ex. PHPUnit ou Pest).
+un seul outil peut être actif (ex. PHPUnit ou Pest), et que les outils en `conflicts` s'excluent
+(Mago d'un côté, PHP-CS-Fixer/PHPCS et PHPStan de l'autre).
 
 ### `add <outil>` / `remove <outil>` / `check`
 

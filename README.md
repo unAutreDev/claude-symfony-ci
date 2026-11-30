@@ -62,9 +62,13 @@ Points d'extension prévus :
 À l'init, le plugin propose un préréglage puis on ajuste outil par outil avec `add`/`remove`.
 PhpMetrics et churn-php restent hors préréglages (rapports à lire plutôt que contrôles bloquants).
 
-## Catalogue (20 outils)
+**Mago** (optionnel) : chaîne d'outils en Rust (formateur, linter, analyseur) qui peut remplacer
+PHP-CS-Fixer/PHPCS **et** PHPStan dans n'importe quel préréglage. Les deux camps s'excluent : Mago ne peut
+pas être activé avec PHP-CS-Fixer, PHPCS ou PHPStan, et inversement (champ `conflicts` du catalogue).
+
+## Catalogue (21 outils)
 
 Base : PHP-CS-Fixer ou PHPCS, PHPStan (+ extension Symfony), PHPUnit ou Pest.
 Optionnels : Deptrac, PHPArkitect, Rector, composer audit, linters Symfony (container/yaml/twig),
 Twig-CS-Fixer, PHP Parallel Lint, **Infection** (mutation), composer-normalize, composer-unused,
-ComposerRequireChecker, PHPMD, PhpMetrics, churn-php, ParaTest.
+ComposerRequireChecker, PHPMD, PhpMetrics, churn-php, ParaTest, Mago.

@@ -1,5 +1,5 @@
 {
-  "$comment": "Catalogue des outils connus du plugin. Étape 1 : identification et détection. Étape 2 ajoutera pour chaque outil : install, config (fichiers modèles), commande d'exécution, job CI. Les 'presets' proposent des sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (groupe exclusif, le premier est le défaut). Les outils dont les 'requires' ne sont pas satisfaits (ex. twig) sont ignorés.",
+  "$comment": "Catalogue des outils connus du plugin. Étape 1 : identification et détection. Étape 2 ajoutera pour chaque outil : install, config (fichiers modèles), commande d'exécution, job CI. Les 'presets' proposent des sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (groupe exclusif, le premier est le défaut). Les outils dont les 'requires' ne sont pas satisfaits (ex. twig) sont ignorés. 'conflicts' liste les outils incompatibles (relation symétrique, vérifiée par detect.php) : ils ne peuvent pas être activés ensemble.",
   "schemaVersion": 1,
   "groups": {
     "coding-style": {
@@ -45,12 +45,16 @@
     "performance": {
       "label": "Performance des tests",
       "exclusive": false
+    },
+    "toolchain": {
+      "label": "Chaîne d'outils tout-en-un",
+      "exclusive": false
     }
   },
   "presets": {
     "essentiels": {
       "label": "Essentiels",
-      "description": "Le minimum recommandé sur tout projet Symfony : rapide, peu de configuration.",
+      "description": "Le minimum recommandé sur tout projet Symfony : rapide, peu de configuration. Si Mago est choisi à la place, il remplace PHP-CS-Fixer/PHPCS et PHPStan.",
       "tools": [
         "parallel-lint",
         [
@@ -103,6 +107,9 @@
       "configFiles": [
         ".php-cs-fixer.dist.php",
         ".php-cs-fixer.php"
+      ],
+      "conflicts": [
+        "mago"
       ]
     },
     "phpcs": {
@@ -116,6 +123,9 @@
         "phpcs.xml.dist",
         "phpcs.xml",
         ".phpcs.xml.dist"
+      ],
+      "conflicts": [
+        "mago"
       ]
     },
     "phpstan": {
@@ -133,6 +143,9 @@
         "phpstan.dist.neon",
         "phpstan.neon",
         "phpstan.neon.dist"
+      ],
+      "conflicts": [
+        "mago"
       ]
     },
     "phpunit": {
@@ -311,6 +324,26 @@
       ],
       "requires": [
         "phpunit"
+      ]
+    },
+    "mago": {
+      "name": "Mago (formateur + linter + analyseur, en Rust)",
+      "group": "toolchain",
+      "tier": "optional",
+      "packages": [
+        "carthage-software/mago"
+      ],
+      "configFiles": [
+        "mago.toml"
+      ],
+      "conflicts": [
+        "php-cs-fixer",
+        "phpcs",
+        "phpstan"
+      ],
+      "replaces": [
+        "coding-style",
+        "static-analysis"
       ]
     }
   }

@@ -227,6 +227,19 @@ foreach ($registry['tools'] as $id => $tool) {
     }
 }
 
+// --- Conflits entre outils (relation symétrique, ex. Mago <-> PHP-CS-Fixer/PHPCS/PHPStan) ---
+$conflicts = [];
+foreach (array_keys($detectedTools) as $id) {
+    foreach ($registry['tools'][$id]['conflicts'] ?? [] as $other) {
+        $pair = [$id, $other];
+        sort($pair);
+        if (isset($detectedTools[$other]) && !in_array($pair, $conflicts, true)) {
+            $conflicts[] = $pair;
+            $warnings[] = "Outils incompatibles présents ensemble : {$pair[0]} et {$pair[1]}. Il faudra en retirer un.";
+        }
+    }
+}
+
 // --- Existant CI / git -------------------------------------------------------
 $workflows = [];
 foreach (glob($projectDir . '/.github/workflows/*.{yml,yaml}', GLOB_BRACE) ?: [] as $wf) {
@@ -245,6 +258,7 @@ $result = [
         'githubWorkflows' => $workflows,
         'git' => is_dir($projectDir . '/.git'),
     ],
+    'conflicts' => $conflicts,
     'composerLock' => $lock !== null,
     'warnings' => $warnings,
 ];
