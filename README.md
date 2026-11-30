@@ -4,7 +4,8 @@ Met en place et maintient la CI qualité/tests d'un projet Symfony : style de co
 tests (PHPUnit ou Pest), tests de mutation, architecture… avec GitHub Actions, et permet à Claude
 de lancer ces outils avant chaque commit.
 
-> Version 0.1.0 : squelette + détection. `add`/`remove` (étape 2) et workflow/hook/`check` (étape 3) à venir.
+> Version 0.2.0 : détection, préréglages, ajout et retrait d'outils.
+> Le workflow GitHub Actions, le hook avant commit et `/symfony-ci check` arrivent à l'étape 3.
 
 ## Installation
 
@@ -23,56 +24,100 @@ Prérequis côté projet : PHP ≥ 8.0 en local et Composer.
 |---|---|---|
 | `/symfony-ci` ou `/symfony-ci status` | ✅ | Détecte PHP, Symfony, composants et outils déjà en place (n'écrit rien) |
 | `/symfony-ci init` | ✅ | Idem + crée/met à jour `.symfony-ci.json` |
-| `/symfony-ci list` | ✅ | Liste le catalogue d'outils |
-| `/symfony-ci add <outil>` / `remove <outil>` | étape 2 | Installe/retire le paquet, sa config, et met à jour le workflow |
+| `/symfony-ci list` | ✅ | Liste les préréglages et le catalogue d'outils |
+| `/symfony-ci preset <nom>` | ✅ | Installe un préréglage (`essentiels`, `qualite`, `complet`) |
+| `/symfony-ci add <outil>...` | ✅ | Installe un ou plusieurs outils et leur config |
+| `/symfony-ci remove <outil>...` | ✅ | Retire un ou plusieurs outils |
 | `/symfony-ci check` | étape 3 | Lance les outils configurés (aussi utilisé par le hook avant commit) |
 
-## Architecture
+Claude montre toujours le plan (`--dry-run`) et demande confirmation avant de modifier le projet.
+
+Les scripts s'utilisent aussi sans Claude :
 
 ```
-.claude-plugin/
-  plugin.json          manifest du plugin
-  marketplace.json     permet l'installation depuis le dépôt
-commands/
-  symfony-ci.md        la commande /symfony-ci et l'aiguillage des sous-commandes
-scripts/
-  detect.php           détection (sortie JSON, --write pour écrire .symfony-ci.json)
-  check-registry.php   vérifie la cohérence du catalogue (à lancer après chaque modification)
-registry/
-  tools.json           catalogue des outils (groupes, conflits, prérequis, préréglages)
+php scripts/manage.php preset essentiels --choose=pest --dry-run
+php scripts/manage.php add mago --replace           # retire PHP-CS-Fixer/PHPCS/PHPStan, installe Mago
+php scripts/manage.php add pest --replace           # passe de PHPUnit à Pest
+php scripts/manage.php remove phpunit --cascade     # retire aussi ParaTest/Infection qui en dépendent
 ```
 
-Points d'extension prévus :
-
-- **`registry/tools.json`** : chaque outil a un `group` (les groupes `exclusive` n'autorisent qu'un outil :
-  PHPUnit *ou* Pest, PHP-CS-Fixer *ou* PHPCS) et un `tier` (`base`/`optional`). L'étape 2 y ajoutera
-  pour chaque outil l'installation, les modèles de config, la commande à lancer et son job CI.
-  Ajouter un outil = ajouter une entrée, puis lancer `php scripts/check-registry.php`.
-- **Détection** : un outil n'est reconnu que s'il est demandé directement dans `composer.json` (ou si son
-  fichier de config existe), pas s'il arrive en dépendance indirecte (Rector embarque PHPStan, Pest
-  embarque PHPUnit). Les outils en conflit ne sont jamais activés d'office.
-- **`.symfony-ci.json`** (dans le projet) : source de vérité des outils activés, de la matrice PHP et du
-  mode avant commit (`preCommit.tools` : `fast`, `all` ou liste d'ids). Le workflow et le hook seront
-  générés à partir de ce fichier.
+| Option | Effet |
+|---|---|
+| `--dry-run` | Affiche le plan sans rien exécuter |
+| `--replace` | Retire d'abord les outils incompatibles déjà en place |
+| `--cascade` | Retire aussi les outils qui dépendent de celui qu'on retire |
+| `--choose=a,b` | Préréglage : tranche les choix « au choix » (ex. `pest`, `phpcs`) |
+| `--with=a,b` / `--without=a,b` | Préréglage : ajoute / retire des outils (`--with=mago` écarte PHP-CS-Fixer/PHPCS et PHPStan) |
+| `--project=DIR` | Projet cible (défaut : dossier courant) |
 
 ## Préréglages
 
 | Préréglage | Outils |
 |---|---|
 | **Essentiels** (défaut) | PHP Parallel Lint, PHP-CS-Fixer *ou* PHPCS, PHPStan + extension Symfony, PHPUnit *ou* Pest, composer audit, linters Symfony |
-| **Qualité renforcée** | Essentiels + Deptrac, Rector, Infection, composer-normalize, composer-unused, Twig-CS-Fixer (si Twig) |
-| **Complet** | Qualité renforcée + PHPArkitect, ComposerRequireChecker, PHPMD, ParaTest |
+| **Qualité renforcée** | Essentiels + Deptrac, Rector, Infection (PHPUnit) *ou* Pest Mutate (Pest), composer-normalize, composer-unused, Twig-CS-Fixer (si Twig) |
+| **Complet** | Qualité renforcée + PHPArkitect, ComposerRequireChecker, PHPMD, ParaTest (si PHPUnit) |
 
-À l'init, le plugin propose un préréglage puis on ajuste outil par outil avec `add`/`remove`.
 PhpMetrics et churn-php restent hors préréglages (rapports à lire plutôt que contrôles bloquants).
 
 **Mago** (optionnel) : chaîne d'outils en Rust (formateur, linter, analyseur) qui peut remplacer
 PHP-CS-Fixer/PHPCS **et** PHPStan dans n'importe quel préréglage. Les deux camps s'excluent : Mago ne peut
-pas être activé avec PHP-CS-Fixer, PHPCS ou PHPStan, et inversement (champ `conflicts` du catalogue).
+pas être activé avec PHP-CS-Fixer, PHPCS ou PHPStan, et inversement.
 
-## Catalogue (21 outils)
+## Règles appliquées
 
-Base : PHP-CS-Fixer ou PHPCS, PHPStan (+ extension Symfony), PHPUnit ou Pest.
-Optionnels : Deptrac, PHPArkitect, Rector, composer audit, linters Symfony (container/yaml/twig),
-Twig-CS-Fixer, PHP Parallel Lint, **Infection** (mutation), composer-normalize, composer-unused,
-ComposerRequireChecker, PHPMD, PhpMetrics, churn-php, ParaTest, Mago.
+- **Exclusivités** : un seul outil par groupe exclusif (PHPUnit/Pest, PHP-CS-Fixer/PHPCS,
+  Infection/Pest Mutate) ; conflits déclarés (Mago ⇄ PHP-CS-Fixer, PHPCS, PHPStan). Un ajout incompatible
+  est refusé, sauf `--replace`.
+- **Prérequis** : linters Symfony (`bin/console`), Twig-CS-Fixer (Twig), ParaTest et Infection (PHPUnit),
+  Pest Mutate (Pest). Un retrait qui casserait un autre outil est refusé, sauf `--cascade`.
+- **Retraits prudents** : seuls le paquet de l'outil et ceux que le plugin a installés pour lui sont
+  retirés ; un fichier de config créé par le plugin n'est supprimé que s'il n'a pas été modifié, sinon il
+  est signalé.
+- **Configs** : créées depuis `templates/` seulement si l'outil n'a pas déjà de config (une recette Flex
+  passe avant). Un fichier généré et non modifié est régénéré quand le contexte change (ex.
+  `mago.toml` qui passe de l'intégration PHPUnit à Pest).
+- **Outils isolés** : churn-php et ComposerRequireChecker entrent en conflit de dépendances avec Symfony 7 ;
+  ils sont installés dans `vendor-bin/<outil>` via `bamarni/composer-bin-plugin` (binaires dans
+  `vendor/bin`, `/vendor-bin/**/vendor/` ajouté au `.gitignore`).
+- **Pest** : la ligne `SHELL_VERBOSITY=-1` de la config PHPUnit de Symfony rend Pest muet ; elle est
+  retirée à l'installation de Pest.
+
+## Architecture
+
+```
+.claude-plugin/
+  plugin.json            manifest du plugin
+  marketplace.json       permet l'installation depuis le dépôt
+commands/
+  symfony-ci.md          la commande /symfony-ci et l'aiguillage des sous-commandes
+scripts/
+  lib.php                détection, configuration, conditions et rendu des modèles (partagé)
+  detect.php             détection (sortie JSON, --write pour écrire .symfony-ci.json)
+  manage.php             add / remove / preset
+  check-registry.php     vérifie la cohérence du catalogue (à lancer après chaque modification)
+registry/
+  tools.json             catalogue : groupes, conflits, prérequis, installation, commandes, préréglages
+templates/               modèles de config ({{var}}, {{#if condition}}…{{/if}})
+```
+
+- **`registry/tools.json`** : chaque outil décrit son installation (`install`), ses modèles
+  (`templates`), ses commandes (`run.check` / `run.fix`), sa vitesse (`speed`, pour le contrôle avant
+  commit) et son job CI (`ci.job`). Ajouter un outil = ajouter une entrée (+ un modèle), puis lancer
+  `php scripts/check-registry.php`.
+- **`.symfony-ci.json`** (dans le projet) : outils actifs, paquets et fichiers installés par le plugin
+  (avec empreinte pour les retraits), matrice PHP, mode avant commit. Le workflow et le hook de l'étape 3
+  seront générés à partir de ce fichier.
+- **Détection** : un outil n'est reconnu que s'il est demandé directement dans `composer.json`, pas s'il
+  arrive en dépendance indirecte (Rector embarque PHPStan, Pest embarque PHPUnit) ni par un fichier de
+  config seul. Les outils en conflit ne sont jamais activés d'office.
+
+## Catalogue (22 outils)
+
+Base : PHP-CS-Fixer ou PHPCS, PHPStan (+ extensions Symfony, Doctrine et PHPUnit selon le projet),
+PHPUnit ou Pest.
+Optionnels : Deptrac, PHPArkitect, Rector, composer audit, linters Symfony (container/yaml/twig/xliff),
+Twig-CS-Fixer, PHP Parallel Lint, **Infection** ou **Pest Mutate** (mutation), composer-normalize,
+composer-unused, ComposerRequireChecker, PHPMD, PhpMetrics, churn-php, ParaTest, Mago.
+
+Les tests de mutation (Infection, Pest Mutate) ont besoin d'un pilote de couverture (pcov ou xdebug).

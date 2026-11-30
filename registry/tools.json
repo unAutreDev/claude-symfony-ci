@@ -1,5 +1,5 @@
 {
-  "$comment": "Catalogue des outils connus du plugin. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés de 'features' de detect.php) et/ou {tools: [...]} ; un outil dont les prérequis manquent est ignoré par les préréglages. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] signifie « au choix » (le premier est le défaut). Étape 2 ajoutera pour chaque outil : install, modèles de config, commande d'exécution, job CI. Vérifier la cohérence avec : php scripts/check-registry.php",
+  "$comment": "Catalogue des outils. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés 'features' de la détection), {tools: [...]} (tous requis) et/ou {anyTools: [...]} (au moins un). 'install' : packages (require --dev), conditionalPackages (condition => paquets), allowPlugins, composerFlags, isolated (installé dans vendor-bin/<outil> via bamarni/composer-bin-plugin pour éviter les conflits), removeFirst, postInstall, patches (lignes à retirer de fichiers existants). 'templates' : fichier du projet => modèle dans templates/ ; copiés seulement si aucun des 'configFiles' n'existe et si le fichier est absent. Les modèles acceptent {{var}} et {{#if condition}}...{{/if}}. Conditions : nom de feature, 'tool:<id>', 'dir:<chemin>', préfixe '!' pour la négation. 'run' : check / fix (chaîne, ou {cmd, when}). 'speed' : fast (avant commit) ou slow. 'ci.job' : lint, analysis, tests, mutation, report. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] = au choix (le premier par défaut). Vérifier la cohérence avec : php scripts/check-registry.php",
   "schemaVersion": 1,
   "groups": {
     "coding-style": {
@@ -36,7 +36,7 @@
     },
     "mutation": {
       "label": "Tests de mutation",
-      "exclusive": false
+      "exclusive": true
     },
     "metrics": {
       "label": "Métriques",
@@ -78,7 +78,10 @@
       "tools": [
         "deptrac",
         "rector",
-        "infection",
+        [
+          "infection",
+          "pest-mutate"
+        ],
         "composer-normalize",
         "composer-unused",
         "twig-cs-fixer"
@@ -110,7 +113,27 @@
       ],
       "conflicts": [
         "mago"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "friendsofphp/php-cs-fixer"
+        ]
+      },
+      "templates": {
+        ".php-cs-fixer.dist.php": "php-cs-fixer/.php-cs-fixer.dist.php"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/php-cs-fixer fix --dry-run --diff"
+        ],
+        "fix": [
+          "vendor/bin/php-cs-fixer fix"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "phpcs": {
       "name": "PHP_CodeSniffer",
@@ -126,7 +149,27 @@
       ],
       "conflicts": [
         "mago"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "squizlabs/php_codesniffer"
+        ]
+      },
+      "templates": {
+        "phpcs.xml.dist": "phpcs/phpcs.xml.dist"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/phpcs"
+        ],
+        "fix": [
+          "vendor/bin/phpcbf"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "phpstan": {
       "name": "PHPStan (+ extension Symfony)",
@@ -135,10 +178,6 @@
       "packages": [
         "phpstan/phpstan"
       ],
-      "extraPackages": [
-        "phpstan/phpstan-symfony",
-        "phpstan/extension-installer"
-      ],
       "configFiles": [
         "phpstan.dist.neon",
         "phpstan.neon",
@@ -146,7 +185,41 @@
       ],
       "conflicts": [
         "mago"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "phpstan/phpstan",
+          "phpstan/extension-installer",
+          "phpstan/phpstan-symfony"
+        ],
+        "conditionalPackages": {
+          "doctrineOrm": [
+            "phpstan/phpstan-doctrine"
+          ],
+          "tool:phpunit": [
+            "phpstan/phpstan-phpunit"
+          ]
+        },
+        "allowPlugins": [
+          "phpstan/extension-installer"
+        ]
+      },
+      "templates": {
+        "phpstan.dist.neon": "phpstan/phpstan.dist.neon"
+      },
+      "run": {
+        "check": [
+          {
+            "cmd": "php bin/console cache:warmup --env=dev",
+            "when": "console"
+          },
+          "vendor/bin/phpstan analyse --memory-limit=1G --no-progress"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "analysis"
+      }
     },
     "phpunit": {
       "name": "PHPUnit",
@@ -160,7 +233,28 @@
         "phpunit.dist.xml",
         "phpunit.xml.dist",
         "phpunit.xml"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "phpunit/phpunit",
+          "symfony/browser-kit",
+          "symfony/css-selector"
+        ]
+      },
+      "templates": {
+        "phpunit.dist.xml": "phpunit/phpunit.dist.xml",
+        "tests/bootstrap.php": "phpunit/bootstrap.php",
+        ".env.test": "phpunit/.env.test"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/phpunit"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "tests"
+      }
     },
     "pest": {
       "name": "Pest",
@@ -171,7 +265,49 @@
       ],
       "configFiles": [
         "tests/Pest.php"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "pestphp/pest",
+          "symfony/browser-kit",
+          "symfony/css-selector"
+        ],
+        "composerFlags": [
+          "--with-all-dependencies"
+        ],
+        "allowPlugins": [
+          "pestphp/pest-plugin"
+        ],
+        "removeFirst": [
+          "phpunit/phpunit"
+        ],
+        "patches": [
+          {
+            "files": [
+              "phpunit.dist.xml",
+              "phpunit.xml.dist",
+              "phpunit.xml"
+            ],
+            "removeLinesContaining": "name=\"SHELL_VERBOSITY\"",
+            "reason": "SHELL_VERBOSITY=-1 (recette Symfony) rend la sortie de Pest muette"
+          }
+        ]
+      },
+      "templates": {
+        "tests/Pest.php": "pest/Pest.php",
+        "phpunit.dist.xml": "phpunit/phpunit.dist.xml",
+        "tests/bootstrap.php": "phpunit/bootstrap.php",
+        ".env.test": "phpunit/.env.test"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/pest"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "tests"
+      }
     },
     "deptrac": {
       "name": "Deptrac",
@@ -185,7 +321,24 @@
       "configFiles": [
         "deptrac.yaml",
         "depfile.yaml"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "deptrac/deptrac"
+        ]
+      },
+      "templates": {
+        "deptrac.yaml": "deptrac/deptrac.yaml"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/deptrac analyse --no-progress"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "analysis"
+      }
     },
     "phparkitect": {
       "name": "PHPArkitect",
@@ -196,7 +349,24 @@
       ],
       "configFiles": [
         "phparkitect.php"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "phparkitect/phparkitect"
+        ]
+      },
+      "templates": {
+        "phparkitect.php": "phparkitect/phparkitect.php"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/phparkitect check"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "analysis"
+      }
     },
     "rector": {
       "name": "Rector",
@@ -207,20 +377,75 @@
       ],
       "configFiles": [
         "rector.php"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "rector/rector"
+        ]
+      },
+      "templates": {
+        "rector.php": "rector/rector.php"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/rector process --dry-run --no-progress-bar"
+        ],
+        "fix": [
+          "vendor/bin/rector process"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "analysis"
+      }
     },
     "composer-audit": {
       "name": "composer audit",
       "group": "security",
       "tier": "optional",
       "builtin": "composer",
-      "$comment": "Intégré à Composer depuis la 2.4."
+      "$comment": "Intégré à Composer depuis la 2.4.",
+      "run": {
+        "check": [
+          "composer audit"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "symfony-lint": {
       "name": "Linters Symfony (lint:container, lint:yaml, lint:twig)",
       "group": "lint",
       "tier": "optional",
-      "builtin": "symfony-console"
+      "builtin": "symfony-console",
+      "requires": {
+        "features": [
+          "console"
+        ]
+      },
+      "run": {
+        "check": [
+          "php bin/console lint:container",
+          {
+            "cmd": "php bin/console lint:yaml config --parse-tags",
+            "when": "dir:config"
+          },
+          {
+            "cmd": "php bin/console lint:twig templates",
+            "when": "dir:templates"
+          },
+          {
+            "cmd": "php bin/console lint:xliff translations",
+            "when": "dir:translations"
+          }
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "twig-cs-fixer": {
       "name": "Twig-CS-Fixer",
@@ -237,6 +462,23 @@
         "features": [
           "twig"
         ]
+      },
+      "install": {
+        "packages": [
+          "vincentlanglet/twig-cs-fixer"
+        ]
+      },
+      "run": {
+        "check": [
+          "vendor/bin/twig-cs-fixer lint templates"
+        ],
+        "fix": [
+          "vendor/bin/twig-cs-fixer fix templates"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
       }
     },
     "parallel-lint": {
@@ -245,10 +487,24 @@
       "tier": "optional",
       "packages": [
         "php-parallel-lint/php-parallel-lint"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "php-parallel-lint/php-parallel-lint"
+        ]
+      },
+      "run": {
+        "check": [
+          "vendor/bin/parallel-lint --exclude vendor --exclude var --exclude node_modules ."
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "infection": {
-      "name": "Infection (tests de mutation)",
+      "name": "Infection (tests de mutation, PHPUnit)",
       "group": "mutation",
       "tier": "optional",
       "packages": [
@@ -258,7 +514,61 @@
         "infection.json5",
         "infection.json",
         "infection.json.dist"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "infection/infection"
+        ],
+        "allowPlugins": [
+          "infection/extension-installer"
+        ]
+      },
+      "requires": {
+        "tools": [
+          "phpunit"
+        ]
+      },
+      "templates": {
+        "infection.json5": "infection/infection.json5"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/infection --threads=max --show-mutations"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "mutation",
+        "coverage": true
+      }
+    },
+    "pest-mutate": {
+      "name": "Pest Mutate (tests de mutation, Pest)",
+      "group": "mutation",
+      "tier": "optional",
+      "packages": [
+        "pestphp/pest-plugin-mutate"
+      ],
+      "requires": {
+        "tools": [
+          "pest"
+        ]
+      },
+      "install": {
+        "packages": [
+          "pestphp/pest-plugin-mutate"
+        ]
+      },
+      "run": {
+        "check": [
+          "vendor/bin/pest --mutate --everything --covered-only --parallel"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "mutation",
+        "coverage": true
+      }
     },
     "composer-normalize": {
       "name": "composer-normalize",
@@ -266,7 +576,27 @@
       "tier": "optional",
       "packages": [
         "ergebnis/composer-normalize"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "ergebnis/composer-normalize"
+        ],
+        "allowPlugins": [
+          "ergebnis/composer-normalize"
+        ]
+      },
+      "run": {
+        "check": [
+          "composer normalize --dry-run"
+        ],
+        "fix": [
+          "composer normalize"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "composer-unused": {
       "name": "composer-unused",
@@ -277,7 +607,24 @@
       ],
       "configFiles": [
         "composer-unused.php"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "icanhazstring/composer-unused"
+        ]
+      },
+      "templates": {
+        "composer-unused.php": "composer-unused/composer-unused.php"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/composer-unused --no-progress"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "composer-require-checker": {
       "name": "ComposerRequireChecker",
@@ -285,7 +632,28 @@
       "tier": "optional",
       "packages": [
         "maglnet/composer-require-checker"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "maglnet/composer-require-checker"
+        ],
+        "isolated": true
+      },
+      "configFiles": [
+        "composer-require-checker.json"
+      ],
+      "templates": {
+        "composer-require-checker.json": "composer-require-checker/composer-require-checker.json"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/composer-require-checker check --config-file=composer-require-checker.json composer.json"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "lint"
+      }
     },
     "phpmd": {
       "name": "PHPMD",
@@ -297,7 +665,24 @@
       "configFiles": [
         "phpmd.xml",
         "phpmd.xml.dist"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "phpmd/phpmd"
+        ]
+      },
+      "templates": {
+        "phpmd.xml.dist": "phpmd/phpmd.xml.dist"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/phpmd src text phpmd.xml.dist"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "analysis"
+      }
     },
     "phpmetrics": {
       "name": "PhpMetrics",
@@ -305,7 +690,23 @@
       "tier": "optional",
       "packages": [
         "phpmetrics/phpmetrics"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "phpmetrics/phpmetrics"
+        ]
+      },
+      "run": {
+        "check": [
+          "vendor/bin/phpmetrics --report-html=var/phpmetrics src"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "report",
+        "blocking": false
+      },
+      "configFiles": []
     },
     "churn": {
       "name": "churn-php",
@@ -316,7 +717,23 @@
       ],
       "configFiles": [
         "churn.yml"
-      ]
+      ],
+      "install": {
+        "packages": [
+          "bmitch/churn-php"
+        ],
+        "isolated": true
+      },
+      "run": {
+        "check": [
+          "vendor/bin/churn run src"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "report",
+        "blocking": false
+      }
     },
     "paratest": {
       "name": "ParaTest",
@@ -329,6 +746,21 @@
         "tools": [
           "phpunit"
         ]
+      },
+      "install": {
+        "packages": [
+          "brianium/paratest"
+        ]
+      },
+      "run": {
+        "check": [
+          "vendor/bin/paratest"
+        ]
+      },
+      "speed": "slow",
+      "ci": {
+        "job": "tests",
+        "replacesRunOf": "phpunit"
       }
     },
     "mago": {
@@ -350,7 +782,29 @@
         "coding-style",
         "static-analysis"
       ],
-      "$comment": "Peut aussi être installé en binaire autonome (hors Composer) : mago.toml suffit alors à le détecter."
+      "install": {
+        "packages": [
+          "carthage-software/mago"
+        ]
+      },
+      "templates": {
+        "mago.toml": "mago/mago.toml"
+      },
+      "run": {
+        "check": [
+          "vendor/bin/mago format --check",
+          "vendor/bin/mago lint",
+          "vendor/bin/mago analyze"
+        ],
+        "fix": [
+          "vendor/bin/mago format",
+          "vendor/bin/mago lint --fix"
+        ]
+      },
+      "speed": "fast",
+      "ci": {
+        "job": "analysis"
+      }
     }
   }
 }

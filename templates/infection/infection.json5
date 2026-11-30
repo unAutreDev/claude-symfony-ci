@@ -1,0 +1,20 @@
+{
+    // Généré par symfony-ci. https://infection.github.io/guide/usage.html
+    // Nécessite un pilote de couverture (pcov ou xdebug).
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"]
+    },
+    "testFramework": "phpunit",
+    "logs": {
+        "text": "var/infection/infection.log",
+        "summary": "var/infection/summary.log",
+        "github": true
+    },
+    "mutators": {
+        "@default": true
+    },
+    // Seuils à activer quand la suite de tests est en place, par ex. :
+    // "minMsi": 60,
+    // "minCoveredMsi": 80,
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Généré par symfony-ci. -->
+<ruleset xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/squizlabs/php_codesniffer/phpcs.xsd">
+    <arg name="basepath" value="."/>
+    <arg name="cache" value="var/.phpcs-cache"/>
+    <arg name="colors"/>
+    <arg name="extensions" value="php"/>
+    <arg name="parallel" value="8"/>
+
+    <rule ref="PSR12"/>
+
+{{#if dir:bin}}    <file>bin/</file>
+{{/if}}{{#if dir:config}}    <file>config/</file>
+{{/if}}{{#if dir:public}}    <file>public/</file>
+{{/if}}{{#if dir:src}}    <file>src/</file>
+{{/if}}{{#if dir:tests}}    <file>tests/</file>
+{{/if}}
+    <exclude-pattern>config/reference.php</exclude-pattern>
+</ruleset>

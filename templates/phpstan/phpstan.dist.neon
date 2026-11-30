@@ -1,0 +1,15 @@
+# Généré par symfony-ci. Monte le niveau progressivement (max : 10).
+parameters:
+    level: 6
+    paths:
+{{#if dir:bin}}        - bin/
+{{/if}}{{#if dir:config}}        - config/
+{{/if}}{{#if dir:public}}        - public/
+{{/if}}{{#if dir:src}}        - src/
+{{/if}}{{#if dir:tests}}        - tests/
+{{/if}}    excludePaths:
+        - config/reference.php (?)
+{{#if console}}    symfony:
+        # Produit par « php bin/console cache:warmup --env=dev »
+        containerXmlPath: var/cache/dev/App_KernelDevDebugContainer.xml
+{{/if}}

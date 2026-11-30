@@ -31,8 +31,22 @@ foreach ($tools as $id => $tool) {
     if (!in_array($tool['tier'] ?? null, ['base', 'optional'], true)) {
         $errors[] = "{$id} : tier doit valoir 'base' ou 'optional'";
     }
-    if (empty($tool['packages']) && empty($tool['builtin']) && empty($tool['configFiles'])) {
-        $errors[] = "{$id} : ni 'packages', ni 'builtin', ni 'configFiles' : impossible à détecter";
+    if (empty($tool['packages']) && empty($tool['builtin'])) {
+        $errors[] = "{$id} : ni 'packages', ni 'builtin'";
+    }
+    if (!empty($tool['packages']) && empty($tool['install']['packages'])) {
+        $errors[] = "{$id} : 'install.packages' manquant";
+    }
+    if (empty($tool['run']['check'])) {
+        $errors[] = "{$id} : 'run.check' manquant";
+    }
+    if (!in_array($tool['speed'] ?? null, ['fast', 'slow'], true)) {
+        $errors[] = "{$id} : 'speed' doit valoir fast ou slow";
+    }
+    foreach ($tool['templates'] ?? [] as $dest => $source) {
+        if (!is_file(__DIR__ . '/../templates/' . $source)) {
+            $errors[] = "{$id} : modèle introuvable templates/{$source}";
+        }
     }
     foreach ($tool['conflicts'] ?? [] as $other) {
         if (!isset($tools[$other])) {

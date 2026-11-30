@@ -1,0 +1,32 @@
+# Généré par symfony-ci : architecture en couches classique d'un projet Symfony.
+# Adapte les couches et les règles à ton projet. https://deptrac.github.io/deptrac/
+deptrac:
+  paths:
+    - ./src
+  layers:
+    - name: Controller
+      collectors:
+        - type: classLike
+          value: ^App\\Controller\\.*
+    - name: Form
+      collectors:
+        - type: classLike
+          value: ^App\\Form\\.*
+    - name: Service
+      collectors:
+        - type: classLike
+          value: ^App\\Service\\.*
+    - name: Repository
+      collectors:
+        - type: classLike
+          value: ^App\\Repository\\.*
+    - name: Entity
+      collectors:
+        - type: classLike
+          value: ^App\\Entity\\.*
+  ruleset:
+    Controller: [Form, Service, Repository, Entity]
+    Form: [Entity]
+    Service: [Repository, Entity]
+    Repository: [Entity]
+    Entity: ~

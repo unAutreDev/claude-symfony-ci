@@ -1,7 +1,7 @@
 ---
-description: Met en place et maintient la CI qualité/tests d'un projet Symfony (détection, ajout/retrait d'outils, contrôle avant commit)
-argument-hint: "[init | status | list | add <outil> | remove <outil> | check]"
-allowed-tools: Bash(php:*), Read, Edit, Glob
+description: Met en place et maintient la CI qualité/tests d'un projet Symfony (détection, préréglages, ajout/retrait d'outils, contrôle avant commit)
+argument-hint: "[init | status | list | preset <nom> | add <outil>... | remove <outil>... | check]"
+allowed-tools: Bash(php:*), Bash(git status:*), Bash(git diff:*), Read, Glob
 ---
 
 # /symfony-ci
@@ -13,54 +13,85 @@ Arguments reçus : `$ARGUMENTS`
 
 ## Ressources du plugin
 
-- Script de détection : `${CLAUDE_PLUGIN_ROOT}/scripts/detect.php`
-- Catalogue des outils : `${CLAUDE_PLUGIN_ROOT}/registry/tools.json`
-- Configuration du projet (créée par le plugin) : `.symfony-ci.json` à la racine du projet.
-  C'est la source de vérité des outils activés ; ne la modifie que via les sous-commandes.
+- Détection : `php "${CLAUDE_PLUGIN_ROOT}/scripts/detect.php" "$PWD" [--write]` (sortie JSON)
+- Gestion des outils : `php "${CLAUDE_PLUGIN_ROOT}/scripts/manage.php" <action> ... --project="$PWD"`
+- Catalogue : `${CLAUDE_PLUGIN_ROOT}/registry/tools.json` (outils, groupes exclusifs, `conflicts`, `requires`, `presets`)
+- Configuration du projet : `.symfony-ci.json` à la racine. Source de vérité des outils actifs.
+  **Ne la modifie jamais à la main** : passe toujours par `detect.php --write` ou `manage.php`.
+
+## Règles communes
+
+- Avant toute action qui modifie le projet (`preset`, `add`, `remove`), vérifie avec `git status` que
+  `composer.json` et `composer.lock` n'ont pas de modifications non commitées ; sinon préviens l'utilisateur
+  et demande s'il veut continuer.
+- Lance **toujours d'abord** la commande avec `--dry-run`, montre le plan (paquets installés/retirés,
+  fichiers créés/supprimés/modifiés, notes) et demande confirmation. N'exécute qu'après accord.
+- Si le script refuse (conflit, groupe exclusif, prérequis manquant), explique la raison en une phrase et
+  propose l'option indiquée (`--replace`, `--cascade`, ou un autre choix). Ne contourne jamais un refus.
+- Après une exécution réussie, résume : outils ajoutés/retirés, fichiers créés, fichiers conservés à
+  vérifier à la main, et rappelle de commiter `composer.json`, `composer.lock`, `.symfony-ci.json` et les
+  fichiers de config (et `vendor-bin/*/composer.*` pour les outils isolés).
+- Le workflow GitHub Actions et le contrôle avant commit arrivent à l'étape 3 : `.symfony-ci.json` les
+  alimentera, il n'y a rien d'autre à mettre à jour pour l'instant.
 
 ## Aiguillage selon le premier argument
 
 ### Aucun argument, `init` ou `status`
 
-1. Exécute `php "${CLAUDE_PLUGIN_ROOT}/scripts/detect.php" "$PWD"`, en ajoutant `--write` **uniquement**
-   pour `init`. Sans argument ou avec `status`, rien n'est écrit : si `.symfony-ci.json` n'existe pas,
-   propose `/symfony-ci init` à la fin.
+1. Exécute la détection, avec `--write` **uniquement** pour `init`. Sans argument ou avec `status`, rien
+   n'est écrit : si `.symfony-ci.json` n'existe pas, propose `/symfony-ci init` à la fin.
 2. Si `ok` vaut `false`, explique l'erreur et arrête-toi.
 3. Présente un résumé court :
    - PHP : contrainte, minimum, version locale, matrice CI proposée (`php.ciMatrix`)
    - Symfony : version, branche, LTS ou non, source de l'information
    - Composants pertinents pour la CI (`features`) : Doctrine et type de base, Twig, BrowserKit/Panther
      (tests fonctionnels possibles), Messenger, etc.
-   - Outils du catalogue déjà présents (`detectedTools`) et workflows GitHub existants
+   - Outils détectés (`detectedTools`) et, si `.symfony-ci.json` existe, outils actifs ; workflows existants
    - Les `warnings` et `conflicts`, s'il y en a
-4. Si la config a été écrite, dis-le (`configCreated` indique une création). Les outils marqués
-   `"pending": "conflict"` n'ont pas été activés : demande lequel garder.
-5. Termine en proposant un préréglage (`presets` dans `registry/tools.json`), **Essentiels** par défaut :
-   PHP Parallel Lint, PHP-CS-Fixer **ou** PHPCS, PHPStan + extension Symfony, PHPUnit **ou** Pest,
-   composer audit, linters Symfony. Une sous-liste `[a, b]` est un choix exclusif : si un des deux
-   outils est déjà présent dans le projet, garde-le ; sinon demande, avec le premier en défaut.
-   Ignore les outils dont les `requires` ne sont pas satisfaits (`features` de la détection, ou outil
-   requis non retenu : ParaTest n'a pas de sens avec Pest). Signale ce qui est déjà en place et ce qui
-   manquerait. Pour `init`, enregistre le préréglage choisi dans le champ `preset` de `.symfony-ci.json`
-   avec l'outil Edit (l'installation des outils arrive à l'étape 2).
-6. Propose aussi l'alternative **Mago** (optionnelle, jamais par défaut) : il remplace PHP-CS-Fixer/PHPCS
-   et PHPStan. Un outil ne peut jamais être activé en même temps qu'un outil listé dans ses `conflicts`
-   (relation symétrique) : si Mago est retenu, retire ces outils du préréglage, et inversement.
-   Si `conflicts` n'est pas vide dans la détection, signale-le et demande lequel garder.
+4. Pour `init`, si des outils sont marqués `"pending": "conflict"`, demande lequel garder puis utilise
+   `manage.php remove` sur les autres.
+5. Propose un préréglage (voir `preset`), **Essentiels** par défaut : PHP Parallel Lint, PHP-CS-Fixer
+   **ou** PHPCS, PHPStan + extension Symfony, PHPUnit **ou** Pest, composer audit, linters Symfony.
+   Mentionne l'alternative **Mago** (optionnelle, jamais par défaut) qui remplace PHP-CS-Fixer/PHPCS et
+   PHPStan. Signale ce qui est déjà en place et ce qui manquerait.
+
+### `preset <nom>`
+
+`manage.php preset <nom> [--choose=a,b] [--with=a,b] [--without=a,b] [--replace]`
+
+- Préréglages : `essentiels`, `qualite` (Qualité renforcée), `complet`.
+- Pour chaque choix « au choix » du préréglage (PHPUnit/Pest, PHP-CS-Fixer/PHPCS, Infection/Pest Mutate),
+  le script garde l'outil déjà présent ; sinon demande à l'utilisateur avant le `--dry-run` si le choix
+  n'est pas évident et passe-le avec `--choose`.
+- `--with=mago` écarte automatiquement PHP-CS-Fixer/PHPCS et PHPStan du préréglage.
+- Un outil déjà en place l'emporte sur un outil incompatible du préréglage, sauf avec `--replace`.
+- Les outils dont les prérequis manquent sont ignorés (ex. linters Symfony sans `bin/console`,
+  Twig-CS-Fixer sans Twig, ParaTest sans PHPUnit) : relaie les notes.
+
+### `add <outil>...`
+
+`manage.php add <outil>... [--replace]`. Si l'outil est incompatible avec un outil en place (même groupe
+exclusif, ou conflit Mago ⇄ PHP-CS-Fixer/PHPCS/PHPStan), le script refuse : propose `--replace`, qui retire
+d'abord l'outil en place. Exemple : passer de PHPUnit à Pest = `add pest --replace`.
+
+### `remove <outil>...`
+
+`manage.php remove <outil>... [--cascade]`. Ne sont retirés que le paquet de l'outil et ceux que le
+plugin a installés pour lui ; les fichiers de config créés par le plugin ne sont supprimés que s'ils n'ont
+pas été modifiés. Si un autre outil en dépend (ParaTest ou Infection pour PHPUnit, Pest Mutate pour
+Pest), le script refuse : propose `--cascade`.
 
 ### `list`
 
-Lis `registry/tools.json`. Affiche d'abord les préréglages (`presets`, en résolvant `extends`), puis
-les outils regroupés par `group`, en séparant `base` et `optional`,
-et en marquant ceux activés dans `.symfony-ci.json`. Rappelle que dans un groupe `exclusive`
-un seul outil peut être actif (ex. PHPUnit ou Pest), et que les outils en `conflicts` s'excluent
-(Mago d'un côté, PHP-CS-Fixer/PHPCS et PHPStan de l'autre).
+Lis `registry/tools.json`. Affiche d'abord les préréglages (en résolvant `extends`), puis les outils
+regroupés par `group`, en marquant ceux actifs dans `.symfony-ci.json`. Rappelle que dans un groupe
+`exclusive` un seul outil peut être actif (PHPUnit ou Pest, PHP-CS-Fixer ou PHPCS, Infection ou Pest
+Mutate), et que Mago exclut PHP-CS-Fixer, PHPCS et PHPStan.
 
-### `add <outil>` / `remove <outil>` / `check`
+### `check`
 
-Pas encore disponibles dans cette version (0.1.0). Dis-le simplement à l'utilisateur :
-`add`/`remove` arrivent à l'étape 2, `check` et le contrôle automatique avant commit à l'étape 3.
-N'essaie pas de les simuler.
+Pas encore disponible (étape 3, avec le workflow GitHub Actions et le contrôle avant commit). Dis-le
+simplement, sans le simuler.
 
 ### Argument inconnu
 

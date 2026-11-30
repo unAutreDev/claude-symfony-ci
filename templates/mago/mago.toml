@@ -1,0 +1,15 @@
+# Généré par symfony-ci. https://mago.carthage.software
+php-version = "{{phpMin}}"
+
+[source]
+paths = [{{sourcePaths}}]
+# vendor est lu pour connaître les classes, mais jamais analysé ni formaté
+includes = ["vendor"]
+excludes = ["var", "config/reference.php", "vendor/**/tests/**", "vendor/**/Tests/**", "vendor/carthage-software/mago/**"]
+
+[formatter]
+
+[linter]
+integrations = ["symfony"{{#if tool:phpunit}}, "phpunit"{{/if}}{{#if tool:pest}}, "pest"{{/if}}{{#if doctrineOrm}}, "doctrine"{{/if}}]
+
+[analyzer]
