@@ -4,8 +4,8 @@ Met en place et maintient la CI qualité/tests d'un projet Symfony : style de co
 tests (PHPUnit ou Pest), tests de mutation, architecture… avec GitHub Actions, et permet à Claude
 de lancer ces outils avant chaque commit.
 
-> Version 0.2.0 : détection, préréglages, ajout et retrait d'outils.
-> Le workflow GitHub Actions, le hook avant commit et `/symfony-ci check` arrivent à l'étape 3.
+> Version 0.3.0 : détection, préréglages, ajout et retrait d'outils, workflow GitHub Actions généré,
+> contrôle avant commit et `/symfony-ci check`.
 
 ## Installation
 
@@ -28,7 +28,8 @@ Prérequis côté projet : PHP ≥ 8.0 en local et Composer.
 | `/symfony-ci preset <nom>` | ✅ | Installe un préréglage (`essentiels`, `qualite`, `complet`) |
 | `/symfony-ci add <outil>...` | ✅ | Installe un ou plusieurs outils et leur config |
 | `/symfony-ci remove <outil>...` | ✅ | Retire un ou plusieurs outils |
-| `/symfony-ci check` | étape 3 | Lance les outils configurés (aussi utilisé par le hook avant commit) |
+| `/symfony-ci check [--fast] [--fix]` | ✅ | Lance les outils actifs (ou leurs corrections automatiques) |
+| `/symfony-ci ci` | ✅ | Régénère le workflow ; règle la base des tests fonctionnels, les branches, la matrice PHP et le contrôle avant commit |
 
 Claude montre toujours le plan (`--dry-run`) et demande confirmation avant de modifier le projet.
 
@@ -49,6 +50,35 @@ php scripts/manage.php remove phpunit --cascade     # retire aussi ParaTest/Infe
 | `--choose=a,b` | Préréglage : tranche les choix « au choix » (ex. `pest`, `phpcs`) |
 | `--with=a,b` / `--without=a,b` | Préréglage : ajoute / retire des outils (`--with=mago` écarte PHP-CS-Fixer/PHPCS et PHPStan) |
 | `--project=DIR` | Projet cible (défaut : dossier courant) |
+
+## CI GitHub Actions
+
+`.github/workflows/ci.yaml` est généré à partir de `.symfony-ci.json` et régénéré automatiquement par
+`preset`, `add` et `remove`. Jobs (seulement ceux qui ont des outils) :
+
+| Job | Contenu |
+|---|---|
+| **Lint** | Parallel Lint, PHP-CS-Fixer/PHPCS, Twig-CS-Fixer, linters Symfony, composer audit/normalize/unused/require-checker |
+| **Analyse statique** | PHPStan, Mago, Rector (`--dry-run`), Deptrac, PHPArkitect, PHPMD |
+| **Tests** | PHPUnit, Pest ou ParaTest, sur la matrice PHP ; base de données de test en service (PostgreSQL, MySQL, MariaDB ou SQLite) avec création et migrations |
+| **Mutation** | Infection ou Pest Mutate avec pcov, après les tests |
+| **Rapports** | PhpMetrics (rapport HTML en artefact), churn-php ; non bloquant |
+
+- Cache Composer (clé sur tous les `composer.lock`, y compris `vendor-bin/`), PHP via `shivammathur/setup-php`.
+- Dans un job, chaque outil est une étape distincte et tous s'exécutent même si l'un échoue.
+- La matrice PHP part de la plus petite version compatible avec `composer.lock` (pas seulement `composer.json`).
+- Webpack Encore détecté : Node.js est installé et les assets compilés avant les tests.
+- Un workflow modifié à la main n'est jamais écrasé : le plugin le signale (`/symfony-ci ci --force` pour régénérer).
+
+## Contrôle avant commit
+
+Le plugin installe un hook Claude Code : chaque `git commit` lancé par Claude dans un projet qui a un
+`.symfony-ci.json` déclenche `check.php --pre-commit`. Si un outil bloquant échoue, le commit est bloqué
+et Claude reçoit le rapport pour corriger.
+
+- Par défaut, seuls les outils rapides tournent (`speed: fast`, sans composer audit qui dépend du réseau) ;
+  les tests et la mutation restent en CI. Réglage : `/symfony-ci ci --pre-commit=fast|all|on|off|outil1,outil2`.
+- Les commits faits à la main dans un terminal ne sont pas concernés (le hook ne voit que les commandes de Claude).
 
 ## Préréglages
 
@@ -94,11 +124,16 @@ commands/
 scripts/
   lib.php                détection, configuration, conditions et rendu des modèles (partagé)
   detect.php             détection (sortie JSON, --write pour écrire .symfony-ci.json)
-  manage.php             add / remove / preset
+  manage.php             add / remove / preset (régénère le workflow)
+  check.php              lance les outils actifs (--fast, --pre-commit, --tools, --fix)
+  workflow.php           génère le workflow GitHub Actions, règle le contrôle avant commit
+  pre-commit-hook.php    hook Claude Code avant git commit
   check-registry.php     vérifie la cohérence du catalogue (à lancer après chaque modification)
 registry/
   tools.json             catalogue : groupes, conflits, prérequis, installation, commandes, préréglages
 templates/               modèles de config ({{var}}, {{#if condition}}…{{/if}})
+hooks/
+  hooks.json             déclare le hook PreToolUse (Bash) du contrôle avant commit
 ```
 
 - **`registry/tools.json`** : chaque outil décrit son installation (`install`), ses modèles
@@ -106,8 +141,8 @@ templates/               modèles de config ({{var}}, {{#if condition}}…{{/if}
   commit) et son job CI (`ci.job`). Ajouter un outil = ajouter une entrée (+ un modèle), puis lancer
   `php scripts/check-registry.php`.
 - **`.symfony-ci.json`** (dans le projet) : outils actifs, paquets et fichiers installés par le plugin
-  (avec empreinte pour les retraits), matrice PHP, mode avant commit. Le workflow et le hook de l'étape 3
-  seront générés à partir de ce fichier.
+  (avec empreinte pour les retraits), matrice PHP, base de données de CI, branches, mode avant commit
+  et empreinte du workflow généré.
 - **Détection** : un outil n'est reconnu que s'il est demandé directement dans `composer.json`, pas s'il
   arrive en dépendance indirecte (Rector embarque PHPStan, Pest embarque PHPUnit) ni par un fichier de
   config seul. Les outils en conflit ne sont jamais activés d'office.

@@ -43,6 +43,12 @@ foreach ($tools as $id => $tool) {
     if (!in_array($tool['speed'] ?? null, ['fast', 'slow'], true)) {
         $errors[] = "{$id} : 'speed' doit valoir fast ou slow";
     }
+    if (!in_array($tool['ci']['job'] ?? null, ['lint', 'analysis', 'tests', 'mutation', 'report'], true)) {
+        $errors[] = "{$id} : 'ci.job' doit valoir lint, analysis, tests, mutation ou report";
+    }
+    if (isset($tool['ci']['replacesRunOf']) && !isset($tools[$tool['ci']['replacesRunOf']])) {
+        $errors[] = "{$id} : 'ci.replacesRunOf' désigne un outil inconnu";
+    }
     foreach ($tool['templates'] ?? [] as $dest => $source) {
         if (!is_file(__DIR__ . '/../templates/' . $source)) {
             $errors[] = "{$id} : modèle introuvable templates/{$source}";

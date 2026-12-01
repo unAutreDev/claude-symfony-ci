@@ -306,17 +306,7 @@ do {
 } while ($changed);
 $finalTools = array_values(array_unique(array_merge(array_diff($present, $toRemove), $targets)));
 
-$ctx = [
-    'projectDir' => $projectDir,
-    'features' => $features,
-    'tools' => $finalTools,
-    'vars' => [
-        'phpMin' => $config['php']['min'] ?? $detection['php']['min'] ?? '8.2',
-        'testFramework' => in_array('pest', $finalTools, true) ? 'pest' : 'phpunit',
-        'sourcePaths' => implode(', ', array_map(static fn ($d) => "\"{$d}\"",
-            array_values(array_filter(['src', 'tests'], static fn ($d) => is_dir($projectDir . '/' . $d))) ?: ['src'])),
-    ],
-];
+$ctx = buildContext($projectDir, $features, $config, $finalTools);
 
 // Paquets encore nécessaires après l'opération (pour ne pas retirer un paquet partagé)
 $stillNeeded = [];
@@ -520,6 +510,7 @@ if ($targets === [] && $toRemove === []) {
 
 if ($options['dry-run']) {
     out();
+    out('Workflow CI : ' . ($config['ci']['workflowFile'] ?? '.github/workflows/ci.yaml') . ' sera régénéré.');
     out('(simulation : rien n\'a été exécuté)');
     exit(0);
 }
@@ -603,7 +594,9 @@ foreach ($targets as $id) {
         'isolated' => isset($isolatedInstalls[$id]) ? true : null,
     ], static fn ($v) => $v !== null);
 }
+[, $workflowMessage] = writeWorkflow($projectDir, $registry, $config, $features);
 saveConfig($projectDir, $config);
 out();
+out('Workflow CI : ' . $workflowMessage);
 out('OK : ' . CONFIG_FILE . ' mis à jour. Outils actifs : ' . implode(', ', array_keys(array_filter(
     $config['tools'], static fn ($t) => ($t['enabled'] ?? false) === true))));

@@ -1,6 +1,6 @@
 ---
 description: Met en place et maintient la CI qualité/tests d'un projet Symfony (détection, préréglages, ajout/retrait d'outils, contrôle avant commit)
-argument-hint: "[init | status | list | preset <nom> | add <outil>... | remove <outil>... | check]"
+argument-hint: "[init | status | list | preset <nom> | add <outil>... | remove <outil>... | check [--fix] | ci]"
 allowed-tools: Bash(php:*), Bash(git status:*), Bash(git diff:*), Read, Glob
 ---
 
@@ -15,6 +15,8 @@ Arguments reçus : `$ARGUMENTS`
 
 - Détection : `php "${CLAUDE_PLUGIN_ROOT}/scripts/detect.php" "$PWD" [--write]` (sortie JSON)
 - Gestion des outils : `php "${CLAUDE_PLUGIN_ROOT}/scripts/manage.php" <action> ... --project="$PWD"`
+- Contrôle : `php "${CLAUDE_PLUGIN_ROOT}/scripts/check.php" [--all|--fast|--pre-commit|--tools=a,b] [--fix] --project="$PWD"`
+- Workflow CI et contrôle avant commit : `php "${CLAUDE_PLUGIN_ROOT}/scripts/workflow.php" [options] --project="$PWD"`
 - Catalogue : `${CLAUDE_PLUGIN_ROOT}/registry/tools.json` (outils, groupes exclusifs, `conflicts`, `requires`, `presets`)
 - Configuration du projet : `.symfony-ci.json` à la racine. Source de vérité des outils actifs.
   **Ne la modifie jamais à la main** : passe toujours par `detect.php --write` ou `manage.php`.
@@ -31,8 +33,13 @@ Arguments reçus : `$ARGUMENTS`
 - Après une exécution réussie, résume : outils ajoutés/retirés, fichiers créés, fichiers conservés à
   vérifier à la main, et rappelle de commiter `composer.json`, `composer.lock`, `.symfony-ci.json` et les
   fichiers de config (et `vendor-bin/*/composer.*` pour les outils isolés).
-- Le workflow GitHub Actions et le contrôle avant commit arrivent à l'étape 3 : `.symfony-ci.json` les
-  alimentera, il n'y a rien d'autre à mettre à jour pour l'instant.
+- `preset`, `add` et `remove` régénèrent eux-mêmes le workflow GitHub Actions
+  (`.github/workflows/ci.yaml` par défaut). S'il a été modifié à la main, il n'est pas écrasé : relaie
+  le message et propose `/symfony-ci ci --force` (après avoir montré ce qui serait perdu avec `git diff`).
+- Un hook du plugin lance le contrôle avant commit à chaque `git commit` que tu exécutes. S'il bloque,
+  corrige (commence par `check.php --fix` pour le style), relance le contrôle, puis refais le commit.
+  Ne contourne jamais le hook (`--no-verify`, désactivation, commit hors Bash) sans l'accord explicite
+  de l'utilisateur.
 
 ## Aiguillage selon le premier argument
 
@@ -88,10 +95,27 @@ regroupés par `group`, en marquant ceux actifs dans `.symfony-ci.json`. Rappell
 `exclusive` un seul outil peut être actif (PHPUnit ou Pest, PHP-CS-Fixer ou PHPCS, Infection ou Pest
 Mutate), et que Mago exclut PHP-CS-Fixer, PHPCS et PHPStan.
 
-### `check`
+### `check [--fast | --all | --pre-commit | <outil>...] [--fix]`
 
-Pas encore disponible (étape 3, avec le workflow GitHub Actions et le contrôle avant commit). Dis-le
-simplement, sans le simuler.
+Lance `check.php` (par défaut `--all` ; avec des noms d'outils, `--tools=a,b`). Résume le tableau final :
+outils en échec, avec l'essentiel de leur sortie, et ce qui est corrigeable automatiquement. Avec
+`--fix`, lance les corrections (PHP-CS-Fixer, PHPCS, Rector, Mago, composer-normalize, Twig-CS-Fixer)
+puis relance le contrôle des mêmes outils et montre le `git diff --stat`. Les tests de mutation sont
+ignorés en local sans pcov/xdebug (ils tournent en CI).
+
+### `ci [--database=…] [--branches=…] [--php=…] [--pre-commit=…] [--force]`
+
+Lance `workflow.php` :
+- sans option : (ré)génère le workflow à partir de `.symfony-ci.json` ;
+- `--database=postgresql|mysql|mariadb|sqlite|none` : base pour les tests fonctionnels (WebTestCase) en
+  CI ; par défaut celle de `DATABASE_URL` si Doctrine et BrowserKit sont présents ;
+- `--branches=main,develop` : branches dont les push lancent la CI (les pull requests la lancent toujours) ;
+- `--php=8.3,8.4` : matrice des tests (bornée par ce qu'exige `composer.lock`) ;
+- `--pre-commit=on|off|fast|all|outil1,outil2` : contrôle avant commit (par défaut `fast` = outils
+  rapides, sans les tests) ;
+- `--dry-run` montre le YAML sans l'écrire ; `--force` écrase un workflow modifié à la main.
+
+Rappelle de commiter `.github/workflows/ci.yaml` et `.symfony-ci.json`.
 
 ### Argument inconnu
 

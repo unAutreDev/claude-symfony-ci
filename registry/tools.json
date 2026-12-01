@@ -1,5 +1,5 @@
 {
-  "$comment": "Catalogue des outils. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés 'features' de la détection), {tools: [...]} (tous requis) et/ou {anyTools: [...]} (au moins un). 'install' : packages (require --dev), conditionalPackages (condition => paquets), allowPlugins, composerFlags, isolated (installé dans vendor-bin/<outil> via bamarni/composer-bin-plugin pour éviter les conflits), removeFirst, postInstall, patches (lignes à retirer de fichiers existants). 'templates' : fichier du projet => modèle dans templates/ ; copiés seulement si aucun des 'configFiles' n'existe et si le fichier est absent. Les modèles acceptent {{var}} et {{#if condition}}...{{/if}}. Conditions : nom de feature, 'tool:<id>', 'dir:<chemin>', préfixe '!' pour la négation. 'run' : check / fix (chaîne, ou {cmd, when}). 'speed' : fast (avant commit) ou slow. 'ci.job' : lint, analysis, tests, mutation, report. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] = au choix (le premier par défaut). Vérifier la cohérence avec : php scripts/check-registry.php",
+  "$comment": "Catalogue des outils. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés 'features' de la détection), {tools: [...]} (tous requis) et/ou {anyTools: [...]} (au moins un). 'install' : packages (require --dev), conditionalPackages (condition => paquets), allowPlugins, composerFlags, isolated (installé dans vendor-bin/<outil> via bamarni/composer-bin-plugin pour éviter les conflits), removeFirst, postInstall, patches (lignes à retirer de fichiers existants). 'templates' : fichier du projet => modèle dans templates/ ; copiés seulement si aucun des 'configFiles' n'existe et si le fichier est absent. Les modèles acceptent {{var}} et {{#if condition}}...{{/if}}. Conditions : nom de feature, 'tool:<id>', 'dir:<chemin>', préfixe '!' pour la négation. 'run' : check / fix (chaîne, ou {cmd, when}). 'speed' : fast (avant commit) ou slow ; 'preCommit': false exclut un outil rapide du contrôle avant commit. 'ci.job' : lint, analysis, tests, mutation, report. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] = au choix (le premier par défaut). Vérifier la cohérence avec : php scripts/check-registry.php",
   "schemaVersion": 1,
   "groups": {
     "coding-style": {
@@ -404,7 +404,7 @@
       "group": "security",
       "tier": "optional",
       "builtin": "composer",
-      "$comment": "Intégré à Composer depuis la 2.4.",
+      "$comment": "Intégré à Composer depuis la 2.4. Exclu du contrôle avant commit : dépend du réseau et d'alertes extérieures au changement en cours.",
       "run": {
         "check": [
           "composer audit"
@@ -413,7 +413,8 @@
       "speed": "fast",
       "ci": {
         "job": "lint"
-      }
+      },
+      "preCommit": false
     },
     "symfony-lint": {
       "name": "Linters Symfony (lint:container, lint:yaml, lint:twig)",

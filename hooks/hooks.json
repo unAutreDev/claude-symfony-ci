@@ -1,0 +1,17 @@
+{
+  "description": "symfony-ci : lance les outils configurés avant chaque git commit lancé par Claude et bloque le commit en cas d'échec.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "php \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-commit-hook.php\"",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

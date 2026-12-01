@@ -395,3 +395,336 @@ function render(string $template, array $ctx): string
     return (string) preg_replace_callback('/\{\{(\w+)\}\}/',
         static fn (array $m): string => (string) ($ctx['vars'][$m[1]] ?? $m[0]), $template);
 }
+
+/** Outils activés dans .symfony-ci.json. */
+function activeTools(array $config): array
+{
+    return array_keys(array_filter($config['tools'] ?? [], static fn ($t): bool => ($t['enabled'] ?? false) === true));
+}
+
+/** Contexte d'évaluation des conditions ({{#if}}, 'when') pour un ensemble d'outils actifs. */
+function buildContext(string $projectDir, array $features, array $config, array $tools): array
+{
+    $dirs = array_values(array_filter(['src', 'tests'], static fn (string $d): bool => is_dir($projectDir . '/' . $d)));
+
+    return [
+        'projectDir' => $projectDir,
+        'features' => $features,
+        'tools' => $tools,
+        'vars' => [
+            'phpMin' => $config['php']['min'] ?? '8.2',
+            'testFramework' => in_array('pest', $tools, true) ? 'pest' : 'phpunit',
+            'sourcePaths' => implode(', ', array_map(static fn (string $d): string => "\"{$d}\"", $dirs ?: ['src'])),
+        ],
+    ];
+}
+
+/**
+ * Commandes d'un outil ('check' ou 'fix'), conditions 'when' évaluées.
+ * Retourne [] si l'outil est remplacé par un autre outil actif (ex. PHPUnit lancé via ParaTest).
+ */
+function toolCommands(array $registry, string $id, string $kind, array $ctx): array
+{
+    foreach ($ctx['tools'] as $other) {
+        if (($registry['tools'][$other]['ci']['replacesRunOf'] ?? null) === $id) {
+            return [];
+        }
+    }
+    $commands = [];
+    foreach ($registry['tools'][$id]['run'][$kind] ?? [] as $entry) {
+        if (is_array($entry)) {
+            if (isset($entry['when']) && !conditionHolds($entry['when'], $ctx)) {
+                continue;
+            }
+            $entry = $entry['cmd'];
+        }
+        $commands[] = $entry;
+    }
+
+    return $commands;
+}
+
+// --- YAML (sous-ensemble suffisant pour un workflow GitHub Actions) ----------------
+
+function yamlScalar(mixed $v): string
+{
+    if ($v === null) {
+        return 'null';
+    }
+    if (is_bool($v)) {
+        return $v ? 'true' : 'false';
+    }
+    if (is_int($v)) {
+        return (string) $v;
+    }
+    $s = (string) $v;
+    $needsQuotes = $s === ''
+        || preg_match('/^(true|false|yes|no|on|off|null|~|[-+]?[0-9][0-9._]*(e[-+]?[0-9]+)?)$/i', $s)
+        || preg_match('/^[-?:,\[\]{}#&*!|>\'"%@`\s]/', $s)
+        || str_contains($s, ': ') || str_contains($s, ' #') || str_ends_with($s, ':') || str_ends_with($s, ' ');
+
+    return $needsQuotes ? "'" . str_replace("'", "''", $s) . "'" : $s;
+}
+
+function yamlDump(array $data, int $indent = 0): string
+{
+    $pad = str_repeat('  ', $indent);
+    $out = '';
+    $isList = array_is_list($data);
+    foreach ($data as $key => $value) {
+        $prefix = $isList ? "{$pad}- " : $pad . yamlScalar((string) $key) . ':';
+        if (is_array($value) && $value !== []) {
+            if ($isList && !array_is_list($value)) {
+                // Premier couple clé/valeur sur la ligne du tiret
+                $inner = yamlDump($value, $indent + 1);
+                $out .= $prefix . ltrim($inner);
+            } else {
+                $out .= ($isList ? rtrim($prefix) : $prefix) . "\n" . yamlDump($value, $indent + 1);
+            }
+        } elseif (is_array($value)) {
+            $out .= $prefix . ($isList ? '' : ' ') . (array_is_list($value) ? '[]' : '{}') . "\n";
+        } elseif (is_string($value) && str_contains($value, "\n")) {
+            $body = '';
+            foreach (explode("\n", rtrim($value, "\n")) as $line) {
+                $body .= ($line === '' ? '' : $pad . '  ' . ($isList ? '  ' : '') . $line) . "\n";
+            }
+            $out .= $prefix . ($isList ? '' : ' ') . "|\n" . $body;
+        } else {
+            $out .= $prefix . ($isList ? '' : ' ') . yamlScalar($value) . "\n";
+        }
+    }
+
+    return $out;
+}
+
+// --- Workflow GitHub Actions ----------------------------------------------------------
+
+const CI_DATABASES = [
+    'postgresql' => [
+        'service' => ['image' => 'postgres:16-alpine', 'env' => ['POSTGRES_USER' => 'app', 'POSTGRES_PASSWORD' => '!ChangeMe!', 'POSTGRES_DB' => 'app'],
+            'ports' => ['5432:5432'], 'options' => '--health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10'],
+        'url' => 'postgresql://app:!ChangeMe!@127.0.0.1:5432/app?serverVersion=16&charset=utf8',
+        'extension' => 'pdo_pgsql',
+    ],
+    'mysql' => [
+        'service' => ['image' => 'mysql:8.4', 'env' => ['MYSQL_ROOT_PASSWORD' => 'root', 'MYSQL_DATABASE' => 'app'],
+            'ports' => ['3306:3306'], 'options' => '--health-cmd "mysqladmin ping -proot" --health-interval 5s --health-timeout 5s --health-retries 10'],
+        'url' => 'mysql://root:root@127.0.0.1:3306/app?serverVersion=8.4&charset=utf8mb4',
+        'extension' => 'pdo_mysql',
+    ],
+    'mariadb' => [
+        'service' => ['image' => 'mariadb:11.4', 'env' => ['MARIADB_ROOT_PASSWORD' => 'root', 'MARIADB_DATABASE' => 'app'],
+            'ports' => ['3306:3306'], 'options' => '--health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 10'],
+        'url' => 'mysql://root:root@127.0.0.1:3306/app?serverVersion=11.4.0-MariaDB&charset=utf8mb4',
+        'extension' => 'pdo_mysql',
+    ],
+    'sqlite' => [
+        'service' => null,
+        'url' => 'sqlite:///%kernel.project_dir%/var/data_test.db',
+        'extension' => 'pdo_sqlite',
+    ],
+];
+
+/** Base de données des tests fonctionnels en CI : choix enregistré, sinon déduit de la détection. */
+function ciDatabase(array $config, array $features): ?string
+{
+    if (array_key_exists('database', $config['ci'] ?? [])) {
+        return $config['ci']['database'];
+    }
+    $driver = $features['database'] ?? null;
+    $driver = ['pgsql' => 'postgresql', 'postgres' => 'postgresql', 'pdo-pgsql' => 'postgresql'][$driver] ?? $driver;
+
+    return !empty($features['doctrineOrm']) && !empty($features['functionalTests']) && isset(CI_DATABASES[$driver]) ? $driver : null;
+}
+
+/** Construit le contenu du workflow à partir de .symfony-ci.json et du catalogue. */
+function generateWorkflow(array $registry, array $config, array $ctx): string
+{
+    $features = $ctx['features'];
+    $active = $ctx['tools'];
+    $phpMin = (string) ($config['php']['min'] ?? '8.2');
+    $floor = lockedPhpFloor($ctx['projectDir']);
+    if ($floor !== null && version_compare($floor, $phpMin, '>')) {
+        $phpMin = $floor; // composer.lock impose une version plus récente que composer.json
+    }
+    $matrix = array_values(array_filter(array_map('strval', $config['php']['matrix'] ?? []),
+        static fn (string $v): bool => version_compare($v, $phpMin, '>='))) ?: [$phpMin];
+    $database = ciDatabase($config, $features);
+    $db = $database !== null ? CI_DATABASES[$database] : null;
+    $extensions = implode(', ', array_filter(['intl', 'ctype', 'iconv', $db['extension'] ?? null]));
+
+    $setup = static function (string $php, string $coverage) use ($extensions): array {
+        return [
+            ['name' => 'Récupération du code', 'uses' => 'actions/checkout@v5'],
+            ['name' => 'Installation de PHP', 'uses' => 'shivammathur/setup-php@v2',
+                'with' => ['php-version' => $php, 'coverage' => $coverage, 'extensions' => $extensions, 'tools' => 'composer:v2']],
+            ['name' => 'Dossier du cache Composer', 'id' => 'composer-cache',
+                'run' => 'echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"'],
+            ['name' => 'Cache Composer', 'uses' => 'actions/cache@v4', 'with' => [
+                'path' => '${{ steps.composer-cache.outputs.dir }}',
+                'key' => "composer-\${{ runner.os }}-php{$php}-\${{ hashFiles('**/composer.lock') }}",
+                'restore-keys' => "composer-\${{ runner.os }}-php{$php}-",
+            ]],
+            ['name' => 'Installation des dépendances', 'run' => 'composer install --no-interaction --no-progress --prefer-dist'],
+        ];
+    };
+    $toolSteps = static function (string $job) use ($registry, $active, $ctx): array {
+        $steps = [];
+        foreach ($active as $id) {
+            $tool = $registry['tools'][$id] ?? null;
+            if ($tool === null || ($tool['ci']['job'] ?? null) !== $job) {
+                continue;
+            }
+            $commands = toolCommands($registry, $id, 'check', $ctx);
+            if ($commands === []) {
+                continue;
+            }
+            $steps[] = [
+                'name' => $tool['name'],
+                'if' => '${{ !cancelled() }}',
+                'run' => count($commands) > 1 ? implode("\n", $commands) . "\n" : $commands[0],
+            ];
+        }
+
+        return $steps;
+    };
+    $dbJob = static function (array $job) use ($db, $features): array {
+        if ($db === null) {
+            return $job;
+        }
+        if ($db['service'] !== null) {
+            $job['services'] = ['database' => $db['service']];
+        }
+        $job['env']['DATABASE_URL'] = $db['url'];
+        $prepare = "php bin/console doctrine:database:create --if-not-exists --env=test\n";
+        $prepare .= !empty($features['doctrineMigrations'])
+            ? "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration --env=test\n"
+            : "php bin/console doctrine:schema:update --force --complete --env=test\n";
+        $job['steps'][] = ['name' => 'Préparation de la base de test', 'run' => $prepare];
+
+        return $job;
+    };
+    $assets = static function (array $job) use ($features): array {
+        if (!empty($features['webpackEncore'])) {
+            $job['steps'][] = ['name' => 'Installation de Node.js', 'uses' => 'actions/setup-node@v4', 'with' => ['node-version' => 'lts/*', 'cache' => 'npm']];
+            $job['steps'][] = ['name' => 'Compilation des assets', 'run' => "npm ci\nnpm run build\n"];
+        }
+
+        return $job;
+    };
+
+    $jobs = [];
+    foreach (['lint' => 'Lint', 'analysis' => 'Analyse statique'] as $key => $label) {
+        $steps = $toolSteps($key);
+        if ($steps !== []) {
+            $jobs[$key] = ['name' => $label, 'runs-on' => 'ubuntu-latest', 'steps' => array_merge($setup($phpMin, 'none'), $steps)];
+        }
+    }
+    $testSteps = $toolSteps('tests');
+    if ($testSteps !== []) {
+        $job = [
+            'name' => 'Tests (PHP ${{ matrix.php }})',
+            'runs-on' => 'ubuntu-latest',
+            'strategy' => ['fail-fast' => false, 'matrix' => ['php' => $matrix]],
+            'env' => ['APP_ENV' => 'test'],
+            'steps' => $setup('${{ matrix.php }}', 'none'),
+        ];
+        $job = $assets($dbJob($job));
+        $job['steps'] = array_merge($job['steps'], array_map(static fn (array $s): array => array_diff_key($s, ['if' => true]), $testSteps));
+        $jobs['tests'] = $job;
+    }
+    $mutationSteps = $toolSteps('mutation');
+    if ($mutationSteps !== []) {
+        $job = ['name' => 'Tests de mutation', 'runs-on' => 'ubuntu-latest', 'env' => ['APP_ENV' => 'test'], 'steps' => $setup($phpMin, 'pcov')];
+        if (isset($jobs['tests'])) {
+            $job = ['name' => $job['name'], 'needs' => 'tests'] + $job;
+        }
+        $job = $assets($dbJob($job));
+        $job['steps'] = array_merge($job['steps'], array_map(static fn (array $s): array => array_diff_key($s, ['if' => true]), $mutationSteps));
+        $jobs['mutation'] = $job;
+    }
+    $reportSteps = $toolSteps('report');
+    if ($reportSteps !== []) {
+        $steps = array_merge($setup($phpMin, 'none'), $reportSteps);
+        if (in_array('phpmetrics', $active, true)) {
+            $steps[] = ['name' => 'Rapport PhpMetrics', 'if' => '${{ !cancelled() }}', 'uses' => 'actions/upload-artifact@v4',
+                'with' => ['name' => 'phpmetrics', 'path' => 'var/phpmetrics', 'if-no-files-found' => 'ignore']];
+        }
+        $jobs['report'] = ['name' => 'Rapports (non bloquants)', 'runs-on' => 'ubuntu-latest', 'continue-on-error' => true, 'steps' => $steps];
+    }
+
+    $workflow = [
+        'name' => 'CI',
+        'on' => [
+            'push' => ['branches' => $config['ci']['branches'] ?? ['main']],
+            'pull_request' => null,
+            'workflow_dispatch' => null,
+        ],
+        'concurrency' => ['group' => 'ci-${{ github.ref }}', 'cancel-in-progress' => true],
+        'permissions' => ['contents' => 'read'],
+        'jobs' => $jobs ?: ['empty' => ['name' => 'Aucun outil actif', 'runs-on' => 'ubuntu-latest',
+            'steps' => [['run' => 'echo "Ajoute des outils avec /symfony-ci preset ou /symfony-ci add"']]]],
+    ];
+
+    return "# Généré par le plugin Claude Code symfony-ci à partir de .symfony-ci.json.\n"
+        . "# Ne pas modifier à la main : il est régénéré par /symfony-ci add, remove, preset et ci.\n"
+        . "# Une modification manuelle bloque la régénération (le plugin la signale au lieu de l'écraser).\n\n"
+        . yamlDump($workflow);
+}
+
+/**
+ * Écrit le workflow si possible. Retourne [statut, message] ; statut : written, unchanged, refused.
+ * Refuse d'écraser un fichier modifié à la main (ou étranger au plugin), sauf $force.
+ * Met à jour $config['ci']['workflowHash'] (à sauvegarder par l'appelant).
+ */
+function writeWorkflow(string $projectDir, array $registry, array &$config, array $features, bool $force = false): array
+{
+    if (($config['ci']['provider'] ?? 'github-actions') !== 'github-actions') {
+        return ['unchanged', 'CI désactivée (ci.provider).'];
+    }
+    $file = $config['ci']['workflowFile'] ?? '.github/workflows/ci.yaml';
+    $path = $projectDir . '/' . $file;
+    $ctx = buildContext($projectDir, $features, $config, activeTools($config));
+    $content = generateWorkflow($registry, $config, $ctx);
+    $known = $config['ci']['workflowHash'] ?? null;
+    if (is_file($path) && !$force) {
+        $current = sha1_file($path);
+        if ($current === sha1($content)) {
+            $config['ci']['workflowHash'] = $current;
+
+            return ['unchanged', "{$file} est déjà à jour."];
+        }
+        if ($current !== $known) {
+            return ['refused', "{$file} a été modifié à la main ou n'a pas été créé par le plugin : il n'est pas écrasé. "
+                . 'Relance /symfony-ci ci --force pour le régénérer, ou change ci.workflowFile.'];
+        }
+    }
+    if (!is_dir(dirname($path))) {
+        mkdir(dirname($path), 0777, true);
+    }
+    file_put_contents($path, $content);
+    $config['ci']['workflowHash'] = sha1($content);
+
+    return ['written', "{$file} régénéré."];
+}
+
+/**
+ * Plus petite version de PHP compatible avec composer.lock (contraintes « php » des paquets verrouillés).
+ * Une CI qui lance « composer install » sur une version plus ancienne échouerait.
+ */
+function lockedPhpFloor(string $projectDir): ?string
+{
+    $lock = readJson($projectDir . '/composer.lock');
+    if ($lock === null) {
+        return null;
+    }
+    $floor = null;
+    foreach (array_merge($lock['packages'] ?? [], $lock['packages-dev'] ?? []) as $pkg) {
+        $min = minVersion($pkg['require']['php'] ?? null);
+        if ($min !== null && ($floor === null || version_compare($min, $floor, '>'))) {
+            $floor = $min;
+        }
+    }
+
+    return $floor;
+}
