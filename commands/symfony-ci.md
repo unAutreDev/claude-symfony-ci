@@ -33,6 +33,16 @@ Arguments reçus : `$ARGUMENTS`
 - Après une exécution réussie, résume : outils ajoutés/retirés, fichiers créés, fichiers conservés à
   vérifier à la main, et rappelle de commiter `composer.json`, `composer.lock`, `.symfony-ci.json` et les
   fichiers de config (et `vendor-bin/*/composer.*` pour les outils isolés).
+- Après un `preset` ou un `add` réussi, lance tout de suite le contrôle des outils ajoutés
+  (`check.php --tools=<outils ajoutés>`) : sur un projet existant (et même sur un Symfony neuf),
+  Rector, composer-normalize ou PHPStan trouvent souvent des choses à corriger, et la CI serait rouge au
+  premier push. Montre ce qui échoue ; si c'est corrigeable (`check --fix`), propose-le et, avec l'accord de
+  l'utilisateur, applique-le puis montre le `git diff --stat`. Pour PHPStan, propose de corriger le code
+  ou de baisser `level` dans `phpstan.dist.neon`, jamais une baseline sans son accord. Pour
+  ComposerRequireChecker, les symboles inconnus viennent de paquets utilisés directement mais installés
+  seulement en dépendance indirecte (sur un Symfony neuf : `symfony/http-foundation`,
+  `symfony/http-kernel`, `symfony/routing` via `symfony/framework-bundle`) : propose de les ajouter à
+  `require` avec `composer require` (même contrainte de version que les autres composants Symfony).
 - `preset`, `add` et `remove` régénèrent eux-mêmes le workflow GitHub Actions
   (`.github/workflows/ci.yaml` par défaut). S'il a été modifié à la main, il n'est pas écrasé : relaie
   le message et propose `/symfony-ci ci --force` (après avoir montré ce qui serait perdu avec `git diff`).

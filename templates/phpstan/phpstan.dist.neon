@@ -9,6 +9,8 @@ parameters:
 {{/if}}{{#if dir:tests}}        - tests/
 {{/if}}    excludePaths:
         - config/reference.php (?)
+        # Fourni par la recette Symfony de PHPUnit (vérification method_exists() toujours vraie)
+        - tests/bootstrap.php (?)
 {{#if console}}    symfony:
         # Produit par « php bin/console cache:warmup --env=dev »
         containerXmlPath: var/cache/dev/App_KernelDevDebugContainer.xml

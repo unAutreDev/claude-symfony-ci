@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * Généré par symfony-ci. https://pestphp.com/docs/configuring-tests
  *

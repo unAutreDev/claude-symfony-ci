@@ -8,7 +8,16 @@
     <arg name="extensions" value="php"/>
     <arg name="parallel" value="8"/>
 
-    <rule ref="PSR12"/>
+    <rule ref="PSR12">
+        <!-- Convention Symfony (fichiers des recettes, PHP-CS-Fixer @Symfony) : pas d'espaces autour de « . » -->
+        <exclude name="PSR12.Operators.OperatorSpacing"/>
+    </rule>
+    <!-- Garde le contrôle des espaces autour des autres opérateurs (=, +, ===, ??…) -->
+    <rule ref="Squiz.WhiteSpace.OperatorSpacing">
+        <properties>
+            <property name="ignoreNewlines" value="true"/>
+        </properties>
+    </rule>
 
 {{#if dir:bin}}    <file>bin/</file>
 {{/if}}{{#if dir:config}}    <file>config/</file>

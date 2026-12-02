@@ -381,7 +381,14 @@ function conditionHolds(string $cond, array $ctx): bool
         return in_array(substr($cond, 5), $ctx['tools'], true);
     }
     if (str_starts_with($cond, 'dir:')) {
-        return is_dir($ctx['projectDir'] . '/' . substr($cond, 4));
+        $dir = substr($cond, 4);
+        // tests/ est créé pendant l'installation de PHPUnit/Pest (recette Flex ou modèle), après le rendu
+        // des modèles : on le considère présent dès qu'un outil de tests est actif.
+        if ($dir === 'tests' && array_intersect(['phpunit', 'pest'], $ctx['tools']) !== []) {
+            return true;
+        }
+
+        return is_dir($ctx['projectDir'] . '/' . $dir);
     }
 
     return !empty($ctx['features'][$cond]);
