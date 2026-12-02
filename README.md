@@ -4,7 +4,7 @@ Met en place et maintient la CI qualité/tests d'un projet Symfony : style de co
 tests (PHPUnit ou Pest), tests de mutation, architecture… avec GitHub Actions, et permet à Claude
 de lancer ces outils avant chaque commit.
 
-> Version 0.3.0 : détection, préréglages, ajout et retrait d'outils, workflow GitHub Actions généré,
+> Version 0.4.0 : détection, préréglages, ajout et retrait d'outils, workflow GitHub Actions généré,
 > contrôle avant commit et `/symfony-ci check`.
 
 ## Installation
@@ -104,14 +104,44 @@ pas être activé avec PHP-CS-Fixer, PHPCS ou PHPStan, et inversement.
 - **Retraits prudents** : seuls le paquet de l'outil et ceux que le plugin a installés pour lui sont
   retirés ; un fichier de config créé par le plugin n'est supprimé que s'il n'a pas été modifié, sinon il
   est signalé.
-- **Configs** : créées depuis `templates/` seulement si l'outil n'a pas déjà de config (une recette Flex
-  passe avant). Un fichier généré et non modifié est régénéré quand le contexte change (ex.
-  `mago.toml` qui passe de l'intégration PHPUnit à Pest).
+- **Configs** : créées depuis `templates/` seulement si l'outil n'a pas déjà de config. Une recette Flex
+  passe avant : le modèle n'est écrit qu'après `composer require`, et seulement si la recette n'a pas déjà
+  créé le fichier (PHPUnit, PHP-CS-Fixer). Un fichier généré et non modifié est régénéré quand le contexte
+  change (ex. `mago.toml` qui passe de l'intégration PHPUnit à Pest, `phpstan.dist.neon` quand `tests/`
+  apparaît).
+- **Échec de Composer** : si une commande Composer échoue, `composer.json` et `composer.lock` sont
+  restaurés (sinon, relancée, la commande prendrait les paquets à moitié installés pour des outils déjà
+  présents et ne saurait plus les retirer). Il reste à lancer `composer install`.
+- **Après un ajout** : le script indique la commande `check.php --tools=…` à lancer ; Claude la lance et
+  propose `check --fix` si besoin (Rector, par exemple, trouve des corrections même sur un Symfony neuf).
+- **composer-normalize** : `composer normalize` est relancé après chaque opération Composer tant que
+  l'outil est actif (`composer config` et `composer require` ajoutent des clés dans le désordre).
+- **Caches** : les caches à la racine (`.php-cs-fixer.cache`, `.deptrac.cache`) sont supprimés au retrait
+  de l'outil ; les modèles placent les caches dans `var/` quand l'outil le permet.
 - **Outils isolés** : churn-php et ComposerRequireChecker entrent en conflit de dépendances avec Symfony 7 ;
   ils sont installés dans `vendor-bin/<outil>` via `bamarni/composer-bin-plugin` (binaires dans
   `vendor/bin`, `/vendor-bin/**/vendor/` ajouté au `.gitignore`).
 - **Pest** : la ligne `SHELL_VERBOSITY=-1` de la config PHPUnit de Symfony rend Pest muet ; elle est
   retirée à l'installation de Pest.
+
+## Validation sur un Symfony neuf
+
+Le plugin a été validé de bout en bout sur [`unAutreDev/symfony-ci-sandbox`](https://github.com/unAutreDev/symfony-ci-sandbox)
+(`symfony/skeleton` 7.4, PHP 8.3 en local), avec la CI GitHub Actions verte à chaque étape :
+
+1. Préréglage **Essentiels** (PHP-CS-Fixer, PHPStan, PHPUnit…) : jobs Lint, Analyse statique, Tests sur
+   PHP 8.3, 8.4 et 8.5 (la matrice part de 8.3 car PHPUnit 12 l'exige dans `composer.lock`).
+2. Ajout de Rector, Deptrac, composer-normalize, Infection et composer-unused : job Mutation (Infection
+   avec pcov) compris.
+3. Retrait de Deptrac et composer-unused, passage de PHPUnit à Pest (+ Pest Mutate), puis de
+   PHP-CS-Fixer à PHPCS.
+4. Contrôle avant commit : le hook laisse passer un projet propre et bloque un commit avec une erreur de
+   style et une erreur de type ; `check --fix` corrige le style.
+
+Le préréglage **Complet** a aussi été installé et contrôlé en local sur un second projet neuf.
+
+Pour lancer la CI d'une branche autre que celles de `--branches` : onglet Actions > CI > *Run workflow*
+(le workflow accepte `workflow_dispatch`).
 
 ## Architecture
 

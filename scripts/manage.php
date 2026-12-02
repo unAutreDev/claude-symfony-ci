@@ -57,7 +57,13 @@ $config = loadConfig($projectDir);
 if ($config === null) {
     writeInitialConfig($projectDir, $detection);
     $config = loadConfig($projectDir);
-    out('Configuration initiale créée : ' . CONFIG_FILE);
+    if ($options['dry-run']) {
+        // Une simulation n'écrit rien : la configuration initiale ne sert qu'au calcul du plan
+        unlink($projectDir . '/' . CONFIG_FILE);
+        out('Configuration initiale : ' . CONFIG_FILE . ' sera créé.');
+    } else {
+        out('Configuration initiale créée : ' . CONFIG_FILE);
+    }
 }
 $features = $detection['features'];
 $detected = (array) $detection['detectedTools'];
@@ -149,8 +155,26 @@ function runCommand(string $cmd, string $projectDir): void
     passthru($cmd, $code);
     chdir((string) $previous);
     if ($code !== 0) {
-        fail("La commande a échoué (code {$code}) : {$cmd}. Arrêt : .symfony-ci.json n'a pas été modifié, "
-            . 'mais les étapes précédentes ont pu changer composer.json (git diff pour vérifier).');
+        // Sans restauration, un échec pendant l'installation laisse les paquets dans composer.json : relancée,
+        // la commande les prendrait pour des outils déjà présents et ne saurait plus les retirer.
+        $restored = [];
+        foreach ($GLOBALS['composerBackup'] ?? [] as $file => $content) {
+            $path = $projectDir . '/' . $file;
+            if ($content === null) {
+                if (is_file($path)) {
+                    unlink($path);
+                    $restored[] = $file;
+                }
+            } elseif (!is_file($path) || file_get_contents($path) !== $content) {
+                file_put_contents($path, $content);
+                $restored[] = $file;
+            }
+        }
+        fail("La commande a échoué (code {$code}) : {$cmd}. Arrêt : .symfony-ci.json n'a pas été modifié. "
+            . ($restored !== []
+                ? implode(' et ', $restored) . ' ont été restaurés ; lance « composer install » pour resynchroniser vendor/, '
+                    . 'puis vérifie avec git status les fichiers ajoutés par des recettes Flex.'
+                : 'composer.json et composer.lock sont inchangés.'));
     }
 }
 
@@ -342,6 +366,11 @@ foreach ($toRemove as $id) {
             }
         }
     }
+    foreach ($tools[$id]['cacheFiles'] ?? [] as $file) {
+        if (is_file($projectDir . '/' . $file)) {
+            $deleteFiles[] = $file;
+        }
+    }
     $reusedByTargets = [];
     foreach ($targets as $t) {
         $reusedByTargets = array_merge($reusedByTargets, array_keys($tools[$t]['templates'] ?? []));
@@ -371,6 +400,7 @@ $postInstall = [];
 $patches = [];
 $isolatedInstalls = [];
 $toolFiles = [];
+$toolTemplates = [];
 $toolPackages = [];
 foreach ($targets as $id) {
     $tool = $tools[$id];
@@ -404,14 +434,17 @@ foreach ($targets as $id) {
         }
     }
     $toolFiles[$id] = [];
+    $toolTemplates[$id] = [];
     if (!$hasConfig) {
         foreach ($tool['templates'] ?? [] as $dest => $source) {
+            // Tous les modèles sont gardés : un fichier présent maintenant peut disparaître pendant
+            // l'installation (désinstallation d'une recette Flex), l'inverse aussi. Tranché à l'exécution.
+            $content = render((string) file_get_contents(__DIR__ . '/../templates/' . $source), $ctx);
+            $toolTemplates[$id][$dest] = $content;
             if (is_file($projectDir . '/' . $dest) && !in_array($dest, $deleteFiles, true)) {
                 continue;
             }
-            $content = render((string) file_get_contents(__DIR__ . '/../templates/' . $source), $ctx);
             $writeFiles[$dest] = $content;
-            $toolFiles[$id][$dest] = sha1($content);
         }
     }
 }
@@ -491,7 +524,7 @@ if ($needsGitignore) {
     out("Ajout dans .gitignore : {$gitignoreLine}");
 }
 if ($writeFiles !== []) {
-    out('Fichiers créés : ' . implode(', ', array_keys($writeFiles)));
+    out('Fichiers créés (sauf si une recette Flex les fournit) : ' . implode(', ', array_keys($writeFiles)));
 }
 foreach ($patches as $patch) {
     if (is_file($projectDir . '/' . $patch['file'])) {
@@ -501,8 +534,17 @@ foreach ($patches as $patch) {
 if ($refreshFiles !== []) {
     out('Fichiers régénérés (non modifiés depuis leur création) : ' . implode(', ', array_merge(...array_values(array_map('array_keys', $refreshFiles)))));
 }
-if ($postInstall !== []) {
-    out('Commandes après installation : ' . implode(' ; ', $postInstall));
+// Commandes à relancer après toute opération Composer tant que l'outil reste actif : « composer config »
+// et « composer require » ajoutent des clés que composer-normalize trierait autrement.
+$afterComposer = [];
+if ($commands !== []) {
+    foreach ($finalTools as $id) {
+        $afterComposer = array_merge($afterComposer, $tools[$id]['install']['afterComposer'] ?? []);
+    }
+}
+$afterComposer = array_values(array_diff(array_unique($afterComposer), $postInstall));
+if ($postInstall !== [] || $afterComposer !== []) {
+    out('Commandes après installation : ' . implode(' ; ', array_merge($postInstall, $afterComposer)));
 }
 if ($targets === [] && $toRemove === []) {
     out('Rien à faire.');
@@ -517,11 +559,19 @@ if ($options['dry-run']) {
 
 // --- Exécution ------------------------------------------------------------------
 out();
+$composerBackup = [];
+foreach (['composer.json', 'composer.lock'] as $file) {
+    $path = $projectDir . '/' . $file;
+    $composerBackup[$file] = is_file($path) ? (string) file_get_contents($path) : null;
+}
 foreach ($commands as $i => $c) {
     if ($i === 0 && $removePackages !== []) {
         runCommand($c, $projectDir);
         foreach ($deleteFiles as $file) {
-            unlink($projectDir . '/' . $file);
+            // La désinstallation d'une recette Flex a pu supprimer le fichier
+            if (is_file($projectDir . '/' . $file)) {
+                unlink($projectDir . '/' . $file);
+            }
             out("  - supprimé {$file}");
         }
         $deleteFiles = [];
@@ -530,8 +580,16 @@ foreach ($commands as $i => $c) {
     runCommand($c, $projectDir);
 }
 foreach ($deleteFiles as $file) {
-    unlink($projectDir . '/' . $file);
+    if (is_file($projectDir . '/' . $file)) {
+        unlink($projectDir . '/' . $file);
+    }
     out("  - supprimé {$file}");
+}
+foreach ($keptFiles as $kept) {
+    $file = strstr($kept, ' (', true) ?: $kept;
+    if (!is_file($projectDir . '/' . $file)) {
+        out("  - supprimé {$file} (par la désinstallation de sa recette Flex)");
+    }
 }
 foreach ($deleteDirs as $dir) {
     $real = realpath($projectDir . '/' . $dir);
@@ -549,13 +607,30 @@ foreach ($deleteDirs as $dir) {
     rmdir((string) $real);
     out("  - supprimé {$dir}/");
 }
-foreach ($writeFiles as $dest => $content) {
-    $path = $projectDir . '/' . $dest;
-    if (!is_dir(dirname($path))) {
-        mkdir(dirname($path), 0777, true);
+// Modèles écrits seulement si le fichier n'existe pas à ce moment : une recette Flex appliquée pendant
+// « composer require » (phpunit.dist.xml, .php-cs-fixer.dist.php…) passe avant le modèle du plugin.
+$written = [];
+foreach ($toolTemplates as $id => $templates) {
+    foreach ($templates as $dest => $content) {
+        $path = $projectDir . '/' . $dest;
+        if (isset($written[$dest])) {
+            $toolFiles[$id][$dest] = sha1($content);
+            continue;
+        }
+        if (is_file($path)) {
+            if (isset($writeFiles[$dest])) {
+                out("  = conservé {$dest} (créé pendant l'installation, recette Flex)");
+            }
+            continue;
+        }
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0777, true);
+        }
+        file_put_contents($path, $content);
+        $written[$dest] = true;
+        $toolFiles[$id][$dest] = sha1($content);
+        out("  + créé {$dest}");
     }
-    file_put_contents($path, $content);
-    out("  + créé {$dest}");
 }
 if ($needsGitignore) {
     file_put_contents($gitignorePath, "\n###> symfony-ci ###\n{$gitignoreLine}\n###< symfony-ci ###\n", FILE_APPEND);
@@ -581,6 +656,9 @@ foreach ($refreshFiles as $id => $files) {
 foreach ($postInstall as $cmd) {
     runCommand($cmd, $projectDir);
 }
+foreach ($afterComposer as $cmd) {
+    runCommand($cmd, $projectDir);
+}
 
 foreach ($toRemove as $id) {
     unset($config['tools'][$id]);
@@ -600,3 +678,8 @@ out();
 out('Workflow CI : ' . $workflowMessage);
 out('OK : ' . CONFIG_FILE . ' mis à jour. Outils actifs : ' . implode(', ', array_keys(array_filter(
     $config['tools'], static fn ($t) => ($t['enabled'] ?? false) === true))));
+if ($targets !== []) {
+    out('À faire maintenant : php ' . escapeshellarg(__DIR__ . '/check.php') . ' --tools=' . implode(',', $targets)
+        . ' --project=' . escapeshellarg($projectDir)
+        . ' (un outil ajouté trouve souvent des corrections à faire, la CI serait rouge au premier push).');
+}

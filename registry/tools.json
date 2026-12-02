@@ -1,5 +1,5 @@
 {
-  "$comment": "Catalogue des outils. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés 'features' de la détection), {tools: [...]} (tous requis) et/ou {anyTools: [...]} (au moins un). 'install' : packages (require --dev), conditionalPackages (condition => paquets), allowPlugins, composerFlags, isolated (installé dans vendor-bin/<outil> via bamarni/composer-bin-plugin pour éviter les conflits), removeFirst, postInstall, patches (lignes à retirer de fichiers existants). 'templates' : fichier du projet => modèle dans templates/ ; copiés seulement si aucun des 'configFiles' n'existe et si le fichier est absent. Les modèles acceptent {{var}} et {{#if condition}}...{{/if}}. Conditions : nom de feature, 'tool:<id>', 'dir:<chemin>', préfixe '!' pour la négation. 'run' : check / fix (chaîne, ou {cmd, when}). 'speed' : fast (avant commit) ou slow ; 'preCommit': false exclut un outil rapide du contrôle avant commit. 'ci.job' : lint, analysis, tests, mutation, report. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] = au choix (le premier par défaut). Vérifier la cohérence avec : php scripts/check-registry.php",
+  "$comment": "Catalogue des outils. 'group' : un groupe 'exclusive' n'autorise qu'un outil actif. 'conflicts' : outils incompatibles (relation symétrique). 'requires' : {features: [...]} (clés 'features' de la détection), {tools: [...]} (tous requis) et/ou {anyTools: [...]} (au moins un). 'install' : packages (require --dev), conditionalPackages (condition => paquets), allowPlugins, composerFlags, isolated (installé dans vendor-bin/<outil> via bamarni/composer-bin-plugin pour éviter les conflits), removeFirst, postInstall, afterComposer (relancées après toute opération Composer tant que l'outil est actif, ex. composer normalize), patches (lignes à retirer de fichiers existants). 'cacheFiles' : caches à la racine du projet, supprimés au retrait de l'outil. 'templates' : fichier du projet => modèle dans templates/ ; copiés seulement si aucun des 'configFiles' n'existe et si le fichier est absent. Les modèles acceptent {{var}} et {{#if condition}}...{{/if}}. Conditions : nom de feature, 'tool:<id>', 'dir:<chemin>', préfixe '!' pour la négation. 'run' : check / fix (chaîne, ou {cmd, when}). 'speed' : fast (avant commit) ou slow ; 'preCommit': false exclut un outil rapide du contrôle avant commit. 'ci.job' : lint, analysis, tests, mutation, report. 'presets' : sélections prêtes à l'emploi ; une sous-liste [a, b] = au choix (le premier par défaut). Vérifier la cohérence avec : php scripts/check-registry.php",
   "schemaVersion": 1,
   "groups": {
     "coding-style": {
@@ -111,6 +111,7 @@
         ".php-cs-fixer.dist.php",
         ".php-cs-fixer.php"
       ],
+      "cacheFiles": [".php-cs-fixer.cache"],
       "conflicts": [
         "mago"
       ],
@@ -322,6 +323,7 @@
         "deptrac.yaml",
         "depfile.yaml"
       ],
+      "cacheFiles": [".deptrac.cache"],
       "install": {
         "packages": [
           "deptrac/deptrac"
@@ -496,7 +498,7 @@
       },
       "run": {
         "check": [
-          "vendor/bin/parallel-lint --exclude vendor --exclude var --exclude node_modules ."
+          "vendor/bin/parallel-lint --exclude vendor --exclude vendor-bin --exclude var --exclude node_modules ."
         ]
       },
       "speed": "fast",
@@ -584,6 +586,9 @@
         ],
         "allowPlugins": [
           "ergebnis/composer-normalize"
+        ],
+        "afterComposer": [
+          "composer normalize -n"
         ]
       },
       "run": {
