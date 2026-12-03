@@ -4,8 +4,8 @@ Met en place et maintient la CI qualité/tests d'un projet Symfony : style de co
 tests (PHPUnit ou Pest), tests de mutation, architecture… avec GitHub Actions, et permet à Claude
 de lancer ces outils avant chaque commit.
 
-> Version 0.4.0 : détection, préréglages, ajout et retrait d'outils, workflow GitHub Actions généré,
-> contrôle avant commit et `/symfony-ci check`.
+> Version 0.5.0 : détection, préréglages, ajout et retrait d'outils, workflow GitHub Actions généré,
+> contrôle avant commit, `/symfony-ci check` et scripts `composer ci` pour lancer les contrôles sans Claude.
 
 ## Installation
 
@@ -18,6 +18,9 @@ Le dépôt est à la fois le plugin et un « marketplace » Claude Code :
 
 Prérequis côté projet : PHP ≥ 8.0 en local et Composer.
 
+Mise à jour : `/plugin marketplace update unautredev-tools`, puis redémarrer Claude Code. La mise à jour
+automatique d'un marketplace tiers est désactivée par défaut (à activer dans `/plugin` > Marketplaces).
+
 ## Commandes
 
 | Commande | Statut | Rôle |
@@ -29,7 +32,7 @@ Prérequis côté projet : PHP ≥ 8.0 en local et Composer.
 | `/symfony-ci add <outil>...` | ✅ | Installe un ou plusieurs outils et leur config |
 | `/symfony-ci remove <outil>...` | ✅ | Retire un ou plusieurs outils |
 | `/symfony-ci check [--fast] [--fix]` | ✅ | Lance les outils actifs (ou leurs corrections automatiques) |
-| `/symfony-ci ci` | ✅ | Régénère le workflow ; règle la base des tests fonctionnels, les branches, la matrice PHP et le contrôle avant commit |
+| `/symfony-ci ci` | ✅ | Régénère le workflow et les scripts `composer ci` ; règle la base des tests fonctionnels, les branches, la matrice PHP et le contrôle avant commit |
 
 Claude montre toujours le plan (`--dry-run`) et demande confirmation avant de modifier le projet.
 
@@ -69,6 +72,27 @@ php scripts/manage.php remove phpunit --cascade     # retire aussi ParaTest/Infe
 - La matrice PHP part de la plus petite version compatible avec `composer.lock` (pas seulement `composer.json`).
 - Webpack Encore détecté : Node.js est installé et les assets compilés avant les tests.
 - Un workflow modifié à la main n'est jamais écrasé : le plugin le signale (`/symfony-ci ci --force` pour régénérer).
+
+## Lancer les contrôles sans Claude : `composer ci`
+
+`preset`, `add`, `remove` et `/symfony-ci ci` écrivent aussi des scripts dans le `composer.json` du
+projet. Ils ne dépendent pas du plugin : toute l'équipe peut les lancer, avec ou sans Claude Code.
+
+| Commande | Rôle |
+|---|---|
+| `composer ci` | Contrôles bloquants de la CI (lint, analyse statique, tests), sans mutation ni rapports |
+| `composer ci:fast` | Outils rapides seulement (ceux du contrôle avant commit par défaut) |
+| `composer ci:fix` | Corrections automatiques (PHP-CS-Fixer/PHPCS, Rector, Mago, composer-normalize, Twig-CS-Fixer) |
+| `composer ci:<outil>` | Un seul outil, par exemple `composer ci:phpstan` ou `composer ci:infection` |
+
+- Les scripts s'enchaînent dans l'ordre des jobs (lint, analyse, tests) et s'arrêtent au premier échec,
+  contrairement à `/symfony-ci check` qui lance tout et fait un bilan.
+- Le délai maximal de Composer (300 s) est désactivé pour ces scripts.
+- `composer list` les affiche avec leur description (`scripts-descriptions`).
+- Un script du même nom déjà présent dans `composer.json` n'est jamais écrasé, et un script du plugin
+  modifié à la main n'est plus touché (ni mis à jour, ni retiré). Les scripts gérés sont listés dans
+  `.symfony-ci.json` (`composerScripts`).
+- Pour ne pas les avoir : `/symfony-ci ci --composer-scripts=off` (les retire) ; `on` pour les remettre.
 
 ## Contrôle avant commit
 

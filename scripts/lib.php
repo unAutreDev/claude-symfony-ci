@@ -735,3 +735,147 @@ function lockedPhpFloor(string $projectDir): ?string
 
     return $floor;
 }
+
+// --- Scripts Composer (composer ci) ---------------------------------------------------
+
+const SCRIPT_JOB_ORDER = ['lint', 'analysis', 'tests', 'mutation', 'report'];
+
+/** Commande du catalogue → entrée de script Composer (même PHP et même Composer que l'appelant). */
+function composerScriptCommand(string $cmd): string
+{
+    if (str_starts_with($cmd, 'composer ')) {
+        return '@composer ' . substr($cmd, 9);
+    }
+    if (str_starts_with($cmd, 'php ')) {
+        return '@php ' . substr($cmd, 4);
+    }
+
+    return $cmd;
+}
+
+/**
+ * Scripts Composer à écrire dans composer.json : [nom => [commandes]], et leurs descriptions.
+ * ci = contrôles bloquants (sans mutation ni rapports), ci:fast = outils rapides, ci:fix = corrections,
+ * ci:<outil> = un outil.
+ */
+function composerScripts(array $registry, array $config, array $ctx): array
+{
+    $tools = $ctx['tools'];
+    usort($tools, static function (string $a, string $b) use ($registry): int {
+        $ja = array_search($registry['tools'][$a]['ci']['job'] ?? 'report', SCRIPT_JOB_ORDER, true);
+        $jb = array_search($registry['tools'][$b]['ci']['job'] ?? 'report', SCRIPT_JOB_ORDER, true);
+
+        return [$ja, array_search($a, array_keys($registry['tools']), true)]
+            <=> [$jb, array_search($b, array_keys($registry['tools']), true)];
+    });
+    $noTimeout = 'Composer\\Config::disableProcessTimeout';
+    $scripts = [];
+    $descriptions = [];
+    $all = $fast = $fix = [];
+    foreach ($tools as $id) {
+        $tool = $registry['tools'][$id] ?? null;
+        $commands = $tool === null ? [] : toolCommands($registry, $id, 'check', $ctx);
+        if ($commands === []) {
+            continue;
+        }
+        $name = 'ci:' . $id;
+        $scripts[$name] = array_merge([$noTimeout], array_map('composerScriptCommand', $commands));
+        $descriptions[$name] = 'symfony-ci : lance ' . ($tool['name'] ?? $id);
+        $blocking = $tool['ci']['blocking'] ?? true;
+        if ($blocking && !($tool['ci']['coverage'] ?? false)) {
+            $all[] = '@' . $name;
+            if (($tool['speed'] ?? 'slow') === 'fast' && ($tool['preCommit'] ?? true) !== false) {
+                $fast[] = '@' . $name;
+            }
+        }
+        foreach (toolCommands($registry, $id, 'fix', $ctx) as $cmd) {
+            $fix[] = composerScriptCommand($cmd);
+        }
+    }
+    $top = [];
+    if ($all !== []) {
+        $top['ci'] = array_merge([$noTimeout], $all);
+        $descriptions['ci'] = 'symfony-ci : contrôles de la CI (style, analyse statique, tests), sauf mutation et rapports';
+    }
+    if ($fast !== []) {
+        $top['ci:fast'] = array_merge([$noTimeout], $fast);
+        $descriptions['ci:fast'] = 'symfony-ci : outils rapides seulement (ceux du contrôle avant commit par défaut)';
+    }
+    if ($fix !== []) {
+        $top['ci:fix'] = array_merge([$noTimeout], $fix);
+        $descriptions['ci:fix'] = 'symfony-ci : corrections automatiques (style, Rector, composer normalize...)';
+    }
+
+    return [array_merge($top, $scripts), $descriptions];
+}
+
+/**
+ * Synchronise les scripts Composer gérés par le plugin dans composer.json.
+ * Un script du même nom écrit par quelqu'un d'autre, ou modifié à la main, n'est jamais touché.
+ * Met à jour $config['composerScripts'] (à sauvegarder par l'appelant). Retourne [modifié ?, messages].
+ */
+function syncComposerScripts(string $projectDir, array $registry, array &$config, array $features, bool $dryRun = false): array
+{
+    $state = $config['composerScripts'] ?? ['enabled' => true, 'managed' => []];
+    $managed = (array) ($state['managed'] ?? []);
+    $path = $projectDir . '/composer.json';
+    $raw = is_file($path) ? (string) file_get_contents($path) : '';
+    $json = json_decode($raw, false);
+    if (!$json instanceof stdClass) {
+        return [false, ['composer.json illisible : scripts Composer non mis à jour.']];
+    }
+    [$wanted, $descriptions] = ($state['enabled'] ?? true)
+        ? composerScripts($registry, $config, buildContext($projectDir, $features, $config, activeTools($config)))
+        : [[], []];
+    $scripts = isset($json->scripts) && $json->scripts instanceof stdClass ? (array) $json->scripts : [];
+    $descs = isset($json->{'scripts-descriptions'}) && $json->{'scripts-descriptions'} instanceof stdClass
+        ? (array) $json->{'scripts-descriptions'} : [];
+    $hash = static fn (mixed $v): string => sha1((string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    $messages = [];
+    $newManaged = [];
+
+    foreach ($managed as $name => $known) {
+        if (isset($wanted[$name]) || !array_key_exists($name, $scripts)) {
+            continue;
+        }
+        if ($hash($scripts[$name]) === $known) {
+            unset($scripts[$name], $descs[$name]);
+            $messages[] = "script « {$name} » retiré";
+        } else {
+            $messages[] = "script « {$name} » modifié à la main : conservé, retire-le toi-même s'il ne sert plus";
+        }
+    }
+    foreach ($wanted as $name => $commands) {
+        if (array_key_exists($name, $scripts) && ($managed[$name] ?? null) !== $hash($scripts[$name])) {
+            if ($hash($scripts[$name]) !== $hash($commands)) {
+                $messages[] = "script « {$name} » déjà défini dans composer.json (pas par le plugin) : conservé tel quel";
+                continue;
+            }
+        }
+        $scripts[$name] = $commands;
+        $descs[$name] = $descriptions[$name];
+        $newManaged[$name] = $hash($commands);
+    }
+
+    $json->scripts = (object) $scripts;
+    if ($scripts === []) {
+        unset($json->scripts);
+    }
+    $json->{'scripts-descriptions'} = (object) $descs;
+    if ($descs === []) {
+        unset($json->{'scripts-descriptions'});
+    }
+    $content = json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    $changed = $content !== $raw && json_decode($content, true) !== json_decode($raw, true);
+    if ($changed && !$dryRun) {
+        file_put_contents($path, $content);
+    }
+    if (!$dryRun) {
+        $config['composerScripts'] = ['enabled' => $state['enabled'] ?? true, 'managed' => (object) $newManaged];
+    }
+    if ($changed && $newManaged !== []) {
+        $messages[] = 'scripts Composer : composer ' . implode(', composer ', array_keys($newManaged));
+    }
+
+    return [$changed, $messages];
+}

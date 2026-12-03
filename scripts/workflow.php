@@ -7,6 +7,7 @@
  *   php workflow.php [--database=postgresql|mysql|mariadb|sqlite|none] [--branches=main,develop]
  *                    [--php=8.2,8.3] [--force] [--dry-run] [--project=DIR]
  *   php workflow.php --pre-commit=on|off|fast|all|outil1,outil2 [--project=DIR]
+ *   php workflow.php --composer-scripts=on|off [--project=DIR]
  *
  * --database    base de données des tests fonctionnels (WebTestCase) en CI ; « none » pour aucune
  * --branches    branches dont les push déclenchent la CI (les pull requests la déclenchent toujours)
@@ -14,6 +15,8 @@
  * --force       régénère même si le fichier a été modifié à la main
  * --dry-run     affiche le workflow sans l'écrire
  * --pre-commit  active/désactive le contrôle avant commit, ou choisit ses outils
+ * --composer-scripts  active/désactive les scripts « composer ci », « ci:fast », « ci:fix », « ci:<outil> »
+ *               (sans l'option, ils sont mis à jour en même temps que le workflow)
  */
 
 declare(strict_types=1);
@@ -22,7 +25,7 @@ require __DIR__ . '/lib.php';
 
 $opts = ['project' => (string) getcwd(), 'force' => false, 'dry-run' => false];
 foreach (array_slice($argv, 1) as $arg) {
-    if (!preg_match('/^--([a-z-]+)(?:=(.*))?$/', $arg, $m) || !in_array($m[1], ['project', 'force', 'dry-run', 'database', 'branches', 'php', 'pre-commit'], true)) {
+    if (!preg_match('/^--([a-z-]+)(?:=(.*))?$/', $arg, $m) || !in_array($m[1], ['project', 'force', 'dry-run', 'database', 'branches', 'php', 'pre-commit', 'composer-scripts'], true)) {
         fail("Argument inconnu : {$arg}");
     }
     $opts[$m[1]] = $m[2] ?? true;
@@ -57,6 +60,14 @@ if (isset($opts['pre-commit'])) {
     exit(0);
 }
 
+if (isset($opts['composer-scripts'])) {
+    $value = (string) $opts['composer-scripts'];
+    if ($value !== 'on' && $value !== 'off') {
+        fail('--composer-scripts attend on ou off.');
+    }
+    $config['composerScripts']['enabled'] = $value === 'on';
+    $config['composerScripts']['managed'] ??= [];
+}
 if (isset($opts['database'])) {
     $db = (string) $opts['database'];
     if ($db !== 'none' && !isset(CI_DATABASES[$db])) {
@@ -78,8 +89,15 @@ if ($opts['dry-run']) {
     exit(0);
 }
 [$status, $message] = writeWorkflow($projectDir, $registry, $config, $features, (bool) $opts['force']);
+[$scriptsChanged, $scriptMessages] = syncComposerScripts($projectDir, $registry, $config, $features);
 saveConfig($projectDir, $config);
 echo $message . "\n";
+foreach ($scriptMessages as $line) {
+    echo ucfirst($line) . "\n";
+}
+if ($scriptsChanged && in_array('composer-normalize', activeTools($config), true)) {
+    passthru('cd ' . escapeshellarg($projectDir) . ' && composer normalize -n');
+}
 $floor = lockedPhpFloor($projectDir);
 if ($floor !== null && version_compare($floor, (string) ($config['php']['min'] ?? '0'), '>')) {
     echo "Note : composer.lock exige PHP {$floor} (plus récent que le minimum de composer.json) : la CI démarre à {$floor}.\n";
