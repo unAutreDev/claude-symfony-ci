@@ -43,6 +43,8 @@ Arguments reçus : `$ARGUMENTS`
   seulement en dépendance indirecte (sur un Symfony neuf : `symfony/http-foundation`,
   `symfony/http-kernel`, `symfony/routing` via `symfony/framework-bundle`) : propose de les ajouter à
   `require` avec `composer require` (même contrainte de version que les autres composants Symfony).
+- `preset`, `add` et `remove` mettent aussi à jour les scripts Composer du projet (`composer ci`,
+  `ci:fast`, `ci:fix`, `ci:<outil>`), qui lancent les contrôles sans Claude : mentionne-les dans le résumé.
 - `preset`, `add` et `remove` régénèrent eux-mêmes le workflow GitHub Actions
   (`.github/workflows/ci.yaml` par défaut). S'il a été modifié à la main, il n'est pas écrasé : relaie
   le message et propose `/symfony-ci ci --force` (après avoir montré ce qui serait perdu avec `git diff`).
@@ -113,7 +115,7 @@ outils en échec, avec l'essentiel de leur sortie, et ce qui est corrigeable aut
 puis relance le contrôle des mêmes outils et montre le `git diff --stat`. Les tests de mutation sont
 ignorés en local sans pcov/xdebug (ils tournent en CI).
 
-### `ci [--database=…] [--branches=…] [--php=…] [--pre-commit=…] [--force]`
+### `ci [--database=…] [--branches=…] [--php=…] [--pre-commit=…] [--composer-scripts=…] [--force]`
 
 Lance `workflow.php` :
 - sans option : (ré)génère le workflow à partir de `.symfony-ci.json` ;
@@ -123,9 +125,11 @@ Lance `workflow.php` :
 - `--php=8.3,8.4` : matrice des tests (bornée par ce qu'exige `composer.lock`) ;
 - `--pre-commit=on|off|fast|all|outil1,outil2` : contrôle avant commit (par défaut `fast` = outils
   rapides, sans les tests) ;
+- `--composer-scripts=on|off` : ajoute ou retire les scripts `composer ci`, `ci:fast`, `ci:fix` et
+  `ci:<outil>` (sans l'option, ils sont mis à jour avec le workflow) ;
 - `--dry-run` montre le YAML sans l'écrire ; `--force` écrase un workflow modifié à la main.
 
-Rappelle de commiter `.github/workflows/ci.yaml` et `.symfony-ci.json`.
+Rappelle de commiter `.github/workflows/ci.yaml`, `.symfony-ci.json` et `composer.json`.
 
 ### Argument inconnu
 

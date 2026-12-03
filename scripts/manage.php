@@ -553,6 +553,7 @@ if ($targets === [] && $toRemove === []) {
 if ($options['dry-run']) {
     out();
     out('Workflow CI : ' . ($config['ci']['workflowFile'] ?? '.github/workflows/ci.yaml') . ' sera régénéré.');
+    out('Scripts Composer : composer ci, ci:fast, ci:fix et ci:<outil> seront mis à jour dans composer.json.');
     out('(simulation : rien n\'a été exécuté)');
     exit(0);
 }
@@ -653,11 +654,27 @@ foreach ($refreshFiles as $id => $files) {
         out("  ~ régénéré {$dest}");
     }
 }
+// Scripts Composer (composer ci...) calculés avec les outils finaux, avant composer normalize.
+$scriptConfig = $config;
+foreach ($toRemove as $id) {
+    unset($scriptConfig['tools'][$id]);
+}
+foreach ($targets as $id) {
+    $scriptConfig['tools'][$id]['enabled'] = true;
+}
+[$scriptsChanged, $scriptMessages] = syncComposerScripts($projectDir, $registry, $scriptConfig, $features);
+$config['composerScripts'] = $scriptConfig['composerScripts'];
+foreach ($scriptMessages as $message) {
+    out("  ~ {$message}");
+}
 foreach ($postInstall as $cmd) {
     runCommand($cmd, $projectDir);
 }
 foreach ($afterComposer as $cmd) {
     runCommand($cmd, $projectDir);
+}
+if ($scriptsChanged && $afterComposer === [] && in_array('composer-normalize', $finalTools, true)) {
+    runCommand('composer normalize -n', $projectDir);
 }
 
 foreach ($toRemove as $id) {
